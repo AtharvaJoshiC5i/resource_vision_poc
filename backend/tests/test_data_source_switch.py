@@ -33,6 +33,8 @@ def clean_service(monkeypatch):
     monkeypatch.setenv("RV_ALLOWED_SOURCES", "azure,dbtez")
     monkeypatch.setattr(service, "_state", {"snapshot": None, "version": None, "checked": 0.0, "day": None, "meta": {}})
     monkeypatch.setattr(service, "_override", {"source": None})
+    monkeypatch.setattr(service, "_failure", {"at": 0.0, "message": None})
+    monkeypatch.setattr(service, "read_meta", lambda: {"Version": 7, "RefreshedUtc": None})
     monkeypatch.setattr(service, "date", type("D", (), {"today": staticmethod(lambda: TODAY)}), raising=False)
     azure_snapshot = demo_snapshot()
     monkeypatch.setattr(service, "load_snapshot_from_facts", lambda: (azure_snapshot, {
@@ -215,13 +217,16 @@ def test_meta_route_builds_with_the_switch_fields(clean_service):
     assert meta["sources"]["current"] == "azure" and meta["sources"]["switch"]["status"] in ("idle", "failed", "loading")
 
 
-def test_dbtez_is_the_default_and_only_source(monkeypatch):
+def test_azure_is_the_default_and_only_source(monkeypatch):
     monkeypatch.delenv("RV_DATA_SOURCE", raising=False)
     monkeypatch.delenv("RV_ALLOWED_SOURCES", raising=False)
-    assert service.data_source() == "dbtez" and service.allowed_sources() == ["dbtez"]
-    assert [o["id"] for o in service.source_options()["options"]] == ["dbtez"]
+    assert service.data_source() == "azure" and service.allowed_sources() == ["azure"]
+    assert [o["id"] for o in service.source_options()["options"]] == ["azure"]
     with pytest.raises(service.SourceSwitchError):
-        service.set_data_source("azure")  # not allowed while DBTEZ is the only source
+        service.set_data_source("dbtez")  # parked until it is listed in RV_ALLOWED_SOURCES
+    monkeypatch.setenv("RV_DATA_SOURCE", "dbtez")  # a leftover setting alone must not turn it on
+    assert service.data_source() == "azure"
+    monkeypatch.delenv("RV_DATA_SOURCE")
     monkeypatch.setenv("RV_ALLOWED_SOURCES", "azure,dbtez")
     assert [o["id"] for o in service.source_options()["options"]] == ["azure", "dbtez"]
 

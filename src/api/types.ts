@@ -342,3 +342,48 @@ export interface ProjectDetail {
     cells: { month: number; state: "hours" | "dash" | "blank"; hours: number | null }[];
   }[];
 }
+
+/* ----------------------------------------------------------------------------- bench */
+export type BenchStatusId = "on_hold" | "ready" | "future" | "exclude";
+
+export interface BenchPerson {
+  key: string;
+  code: string;
+  name: string;
+  location: string | null;
+  business_unit: string;
+  primary_skill: string;
+  grade: string | null;
+  status: "ready" | "future";
+  status_label: string;
+  bench_days: number | null;
+  bench_since: string | null;
+  last_hours_month: string | null;
+  aging: string | null;
+  free_from: string | null;
+  hours_this_month: number;
+  skills: EmployeeSkill[];
+  total_experience_years: number | null;
+  sub_status: string | null;
+  remarks: string | null;
+}
+
+export interface BenchData {
+  as_of: string;
+  month: number;
+  month_label: string;
+  future_bench_months: number;
+  future_window_label: string | null;
+  history: { available: boolean };
+  summary: {
+    total: number;
+    on_project: number;
+    bench: number;
+    future_bench: number;
+    support: number | null;
+    not_classified: number;
+  };
+  statuses: { id: BenchStatusId; label: string; count: number | null }[];
+  aging_buckets: { id: string; label: string }[];
+  people: BenchPerson[];
+}

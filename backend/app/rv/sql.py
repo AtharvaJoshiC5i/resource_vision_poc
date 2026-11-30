@@ -69,6 +69,14 @@ FROM dbo.zinghr_employee_master
 WHERE dbo.rv_Key(EmployeeCode) IS NOT NULL
 """
 
+# Bench page: latest month with hours before the reporting window, per employee (read-only).
+BENCH_LAST_HOURS = """
+SELECT employee_key = dbo.rv_Key(employee_id), last_month = MAX(month_key)
+FROM dbo.project_track_proposals_table
+WHERE dbo.rv_Key(employee_id) IS NOT NULL AND effort_value > 0 AND month_key < ?
+GROUP BY dbo.rv_Key(employee_id)
+"""
+
 PROJECT_CLIENTS = """
 SELECT project_id = dbo.rv_Blank(project_id),
        client     = COALESCE(dbo.rv_Clean(parent_account_name), dbo.rv_Clean(account_name)),

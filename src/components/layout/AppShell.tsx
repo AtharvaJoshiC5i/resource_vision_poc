@@ -6,6 +6,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserRound,
+  UsersRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -24,6 +25,7 @@ const NAV: { to: string; label: string; end: boolean; icon: LucideIcon }[] = [
   { to: "/", label: "Availability", end: true, icon: LayoutGrid },
   { to: "/employee", label: "Employee 360", end: false, icon: UserRound },
   { to: "/projects", label: "Projects", end: false, icon: FolderKanban },
+  { to: "/bench", label: "Bench", end: false, icon: UsersRound },
 ];
 
 /** Public glyph at `/c5i-glyph.png` (do not inspect asset bytes in tooling). */

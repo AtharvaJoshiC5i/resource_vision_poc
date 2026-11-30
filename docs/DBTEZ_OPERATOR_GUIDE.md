@@ -89,7 +89,8 @@ Never print `result.pt_rows` or `result.hr_rows`: they contain employee records.
 
 - **Configuration:** the running backend reads the `DBTEZ_*` lines from `backend/.env` (process environment variables win). The values are never printed. The switch shows DBTEZ as unavailable until the credentials and both object names are present.
 - **Control:** the sidebar footer has a "Data source" switch, Azure SQL or DBTEZ API. Choosing one calls `POST /api/rv/data-source`. The server loads the new source first. If that fails, the previous source and its data stay in use and the error is shown under the switch. On success the page reloads, and a cache stamp stops data from the old source being reused.
-- **Startup source:** `RV_DATA_SOURCE` still sets the source at startup (`azure` by default). The switch overrides it until the backend restarts.
+- **Parked:** the dashboard runs on Azure SQL. DBTEZ is used only when `RV_ALLOWED_SOURCES` lists it (for example `azure,dbtez`) in the backend's process environment.
+- **Startup source:** `RV_DATA_SOURCE` sets the source at startup (`azure` by default). The switch overrides it until the backend restarts.
 - **Refresh:** the API source is cached for `RV_DBTEZ_CACHE_SECONDS` (default 900), because the API has no version number like `rv2_Meta.Version`. Switching sources, or restarting, forces a fresh load.
 - **No override column:** by decision, with no override column configured every Project Track row is treated as not an override (`DBTEZ_PT_ASSUME_NO_OVERRIDE`, default true). Set it to `false` to go back to the strict behaviour. A configured `DBTEZ_PT_OVERRIDE_COLUMN` always wins.
 - **Employee key:** the trim plus upper-case rule is accepted for now.

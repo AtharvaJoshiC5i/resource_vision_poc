@@ -1,13 +1,14 @@
 """Snapshot loading and caching for the API.
 
-RV_DATA_SOURCE (default dbtez):
+RV_DATA_SOURCE (default azure):
   azure      read the precomputed rv2_* tables; reload only when rv2_Meta.Version changes
   azure_raw  recompute from the two source tables in Python (slow; reference/oracle)
   demo       synthetic data, no database
   dbtez      read-only DBTEZ API (Project Track + ZingHR), cached for RV_DBTEZ_CACHE_SECONDS
 
-RV_ALLOWED_SOURCES (default "dbtez"): the sources the dashboard may use and switch between. With one
-entry there is no switch. Set "azure,dbtez" to offer both.
+RV_ALLOWED_SOURCES (default "azure"): the sources the dashboard may use and switch between. With one
+entry there is no switch. The DBTEZ API is parked for now: it is used only when "dbtez" is listed
+here, for example "azure,dbtez".
 
 The source can also be switched while the app runs (``set_data_source``) among the allowed sources.
 """
@@ -45,13 +46,14 @@ _override: dict[str, str | None] = {"source": None}  # set by the in-app switch
 
 
 def allowed_sources() -> list[str]:
-    raw = os.environ.get("RV_ALLOWED_SOURCES", "dbtez")
+    raw = os.environ.get("RV_ALLOWED_SOURCES", "azure")
     names = [n.strip().lower() for n in raw.split(",") if n.strip().lower() in ("azure", "dbtez")]
-    return names or ["dbtez"]
+    return names or ["azure"]
 
 
 def data_source() -> str:
-    return _override["source"] or os.environ.get("RV_DATA_SOURCE", "dbtez").strip().lower()
+    source = _override["source"] or os.environ.get("RV_DATA_SOURCE", "azure").strip().lower()
+    return "azure" if source == "dbtez" and "dbtez" not in allowed_sources() else source
 
 
 class DataSourceUnavailable(DatabaseError):

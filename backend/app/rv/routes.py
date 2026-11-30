@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
 from app.database import DatabaseError
-from app.rv import service, skills, views
+from app.rv import bench, service, skills, views
 from app.rv.exports.report import EmployeeReport, build_employee_report
 
 def _short_cache(response: Response) -> None:
@@ -219,6 +219,43 @@ def employee_slide(key: Annotated[str, Path(max_length=100)]):
 
     report = _employee_report(key)
     return _file(build_slide(report), PPTX_TYPE, _download_name(report, "profile", "pptx"))
+
+
+@router.get("/bench")
+def bench_overview():
+    return bench.build_bench(_snapshot())
+
+
+@router.get("/bench/export.xlsx")
+def bench_export(
+    status: Annotated[str | None, Query(max_length=20)] = bench.READY,
+    bu: Annotated[list[str] | None, Query()] = None,
+    skill: Annotated[list[str] | None, Query()] = None,
+    age: Annotated[list[str] | None, Query()] = None,
+    loc: Annotated[list[str] | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+):
+    from app.rv.exports.bench_xlsx import build_bench_workbook
+
+    data = bench.build_bench(_snapshot())
+    if status and status not in (bench.READY, bench.FUTURE):
+        raise HTTPException(status_code=422, detail="This status has no data yet.")
+    people = bench.filter_people(
+        data["people"], status=status, business_units=set(bu or []), skills=set(skill or []),
+        aging=set(age or []), locations=set(loc or []), query=q,
+    )
+    labels = {b["id"]: b["label"] for b in data["aging_buckets"]}
+    filters = [f"Status: {bench.STATUS_LABELS.get(status, 'All')}" if status else "Status: all"]
+    for name, values in (("Business unit", bu), ("Primary skill", skill), ("Location", loc)):
+        if values:
+            filters.append(f"{name}: {', '.join(values)}")
+    if age:
+        filters.append("Bench aging: " + ", ".join(labels.get(a, a) for a in age))
+    if q:
+        filters.append(f'Search: "{q}"')
+    generated = datetime.now()
+    content = build_bench_workbook(data, people, filters, generated)
+    return _file(content, XLSX_TYPE, f"Talent-Pool_{generated:%Y-%m-%d}.xlsx")
 
 
 @router.get("/projects/options")

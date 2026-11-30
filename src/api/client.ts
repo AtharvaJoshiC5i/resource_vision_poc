@@ -90,10 +90,10 @@ function attachmentName(header: string | null, fallback: string): string {
 }
 
 /** Fetches a generated file and hands it to the browser as a download. Errors surface as ApiError. */
-export async function downloadFile(path: string, fallbackName: string): Promise<void> {
+export async function downloadFile(path: string, fallbackName: string, params: QueryParams = {}): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}${buildQuery({ _v: readEpoch() })}`);
+    response = await fetch(`${API_BASE}${path}${buildQuery({ ...params, _v: readEpoch() })}`);
   } catch {
     throw new ApiError("The server could not be reached. Check that the API is running.", 0);
   }

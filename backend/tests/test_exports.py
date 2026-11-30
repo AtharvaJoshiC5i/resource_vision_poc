@@ -176,3 +176,23 @@ def test_workbook_endpoint_carries_the_sample_note(client):
 def test_export_of_unknown_employee_is_404(client):
     assert client.get("/api/rv/employees/nobody/export.xlsx").status_code == 404
     assert client.get("/api/rv/employees/nobody/export.pptx").status_code == 404
+
+
+def test_exports_work_on_the_default_azure_source(monkeypatch):
+    """The real Azure code path with the database reads replaced by a synthetic snapshot."""
+    s = sample_snapshot()
+    monkeypatch.delenv("RV_DATA_SOURCE", raising=False)
+    monkeypatch.delenv("RV_ALLOWED_SOURCES", raising=False)
+    monkeypatch.setattr(service, "_state", {"snapshot": None, "version": None, "checked": 0.0, "day": None, "meta": {}})
+    monkeypatch.setattr(service, "_override", {"source": None})
+    monkeypatch.setattr(service, "_failure", {"at": 0.0, "message": None})
+    monkeypatch.setattr(service, "read_meta", lambda: {"Version": 1, "RefreshedUtc": None})
+    monkeypatch.setattr(service, "load_snapshot_from_facts", lambda: (s, {"Version": 1, "RefreshedUtc": None}))
+    monkeypatch.setattr(skills, "get_skills_snapshot", lambda: SKILLS)
+    client = TestClient(app)
+    res = client.get("/api/rv/employees/e1/export.xlsx")
+    assert res.status_code == 200
+    notes = openpyxl.load_workbook(io.BytesIO(res.content))["Notes"]
+    texts = {c.value for row in notes.iter_rows() for c in row if c.value}
+    assert "Azure SQL" in texts and not any(str(t).startswith("Limited sample") for t in texts)
+    assert client.get("/api/rv/employees/e1/export.pptx").status_code == 200
