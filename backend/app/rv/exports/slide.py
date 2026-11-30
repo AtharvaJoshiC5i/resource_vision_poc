@@ -2,8 +2,7 @@
 
 Deliberately simple, because the team's own template will replace the styling later. It shows
 only what is safe to send to a client: no hours, client or project names, email, manager, exit
-dates or data-quality flags. Availability is rounded to whole percentages and estimated months
-read "Tentative".
+dates. Availability is rounded to whole percentages.
 """
 
 from __future__ import annotations
@@ -43,7 +42,6 @@ BANDS = {  # client-facing wording and colours (fill, text)
     "available": ("Available", _rgb("#E4F5E4"), _rgb("#0B650D")),
     "partial": ("Partially available", _rgb("#EEE3FC"), PRIMARY),
     "committed": ("Committed", _rgb("#EEE5FA"), INDIGO),
-    "tentative": ("Tentative", _rgb("#FCEEE4"), _rgb("#8D4B1F")),
     "unknown": ("To be confirmed", CANVAS, MUTED),
 }
 
@@ -53,8 +51,6 @@ def _band(m: MonthLine) -> tuple[str, int | None]:
     if not m.present or m.free is None or not m.capacity:
         return "unknown", None
     pct = max(0, min(100, round(m.free / m.capacity * 100)))
-    if m.estimated or m.status == e.UNVERIFIED:
-        return "tentative", pct
     if m.status == e.FULLY_AVAILABLE or pct >= 95:
         return "available", pct
     if pct <= 0:

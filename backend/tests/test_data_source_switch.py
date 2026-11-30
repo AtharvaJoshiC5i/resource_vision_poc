@@ -256,7 +256,7 @@ def test_workstream_name_is_the_default_sub_project_and_can_be_turned_off():
     assert DbtezConfig.from_env({**env, "DBTEZ_PT_SUBPROJECT_COLUMN": "Other"}).pt_fields.sub_project == "Other"
 
 
-def test_rows_in_different_workstreams_are_not_duplicates_but_the_same_workstream_is():
+def test_every_workstream_row_counts():
     fields = ProjectTrackFields(sub_project="Workstream Name", assume_no_override=True)
     same_project = [
         pt_record("E1", 2026, 11, effort=40, **{"Workstream Name": "Build"}),
@@ -264,16 +264,10 @@ def test_rows_in_different_workstreams_are_not_duplicates_but_the_same_workstrea
     ]
     rows, _ = map_project_track_rows(same_project, fields)
     assert [r.status for r in e.classify_rows(rows)] == [e.VALID, e.VALID]
-
-    clash = [pt_record("E1", 2026, 11, effort=40, **{"Workstream Name": "Build"})] * 2
-    rows, _ = map_project_track_rows(clash, fields)
-    assert all(r.status == e.UNRESOLVED for r in e.classify_rows(rows))
-
-    no_workstream, _ = map_project_track_rows(same_project, ProjectTrackFields(assume_no_override=True))
-    assert all(r.status == e.UNRESOLVED for r in e.classify_rows(no_workstream))  # why the default matters
+    assert [r["sub_project_name"] for r in rows] == ["Build", "Run"]
 
 
-# ----------------------------------------------------------------------------- estimated availability
+# ----------------------------------------------------------------------------- availability with gaps in the data
 def _snapshot_with_gaps():
     from tests.dbtez_fakes import hr_record
     from app.dbtez.normalize import parse_date
@@ -297,33 +291,11 @@ def _snapshot_with_gaps():
     return e.build_snapshot(rows, hr, TODAY, 176.0), key
 
 
-def test_engine_alone_leaves_these_people_unverified():
+def test_everyone_gets_an_availability_even_with_gaps():
     snap, key = _snapshot_with_gaps()
-    statuses = {k: snap.employee_months[(k, key)].status for k in ("HRLESS", "DUPE", "OVER", "GOOD")}
-    assert statuses["HRLESS"] == e.UNVERIFIED and statuses["DUPE"] == e.UNVERIFIED
-    assert statuses["OVER"] == e.UNVERIFIED and statuses["GOOD"] == e.PARTIALLY_AVAILABLE
-
-
-def test_estimation_gives_everyone_an_availability_and_says_so():
-    from app.rv.estimate import estimate_unverified
-
-    snap, key = _snapshot_with_gaps()
-    count = estimate_unverified(snap, 176.0)
     months = {k: snap.employee_months[(k, key)] for k in ("HRLESS", "DUPE", "OVER", "GOOD")}
-    assert count == 3
-    assert all(m.status != e.UNVERIFIED for m in months.values())
-    assert months["HRLESS"].capacity == 176.0 and months["HRLESS"].planned == 60.0 and months["HRLESS"].remaining == 116.0
-    assert months["HRLESS"].status == e.PARTIALLY_AVAILABLE and "no HR match" in months["HRLESS"].status_reason
-    assert months["DUPE"].planned == 80.0 and "needing review" in months["DUPE"].status_reason
-    assert months["OVER"].status == e.OVER_ALLOCATED and months["OVER"].remaining < 0
-    assert months["GOOD"].status_reason == "Capacity and allocation resolved"  # verified months untouched
-    assert months["GOOD"].planned == 80.0
-
-
-def test_estimation_can_be_turned_off(monkeypatch):
-    from app.rv import estimate
-
-    monkeypatch.setenv("RV_ESTIMATE_UNVERIFIED", "false")
-    assert estimate.enabled() is False
-    monkeypatch.delenv("RV_ESTIMATE_UNVERIFIED")
-    assert estimate.enabled() is True
+    assert months["HRLESS"].planned == 60.0 and months["HRLESS"].remaining == 116.0
+    assert "no HR record" in months["HRLESS"].status_reason
+    assert months["DUPE"].planned == 80.0
+    assert months["OVER"].status == e.OVER_ALLOCATED and months["OVER"].planned == 200.0
+    assert months["GOOD"].planned == 80.0 and months["GOOD"].status == e.PARTIALLY_AVAILABLE

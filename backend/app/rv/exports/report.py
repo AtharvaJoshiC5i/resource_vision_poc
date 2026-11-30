@@ -14,27 +14,20 @@ from app.rv import engine as e
 from app.rv import skills as skills_mod
 from app.rv import views
 
-ESTIMATED_PREFIX = "Estimated:"
-
-
 @dataclass
 class MonthLine:
     month: int
     label: str
     has_data: bool
-    present: bool
+    present: bool  # employed that month
+    allocated: bool  # has at least one Project Track record
     capacity: float | None
     planned: float | None
-    review: float | None
     free: float | None
     projects: int | None
     contract_category: str | None
     status: str | None
     reason: str | None
-
-    @property
-    def estimated(self) -> bool:
-        return bool(self.reason and self.reason.startswith(ESTIMATED_PREFIX))
 
     @property
     def utilisation(self) -> float | None:
@@ -57,7 +50,6 @@ class ProjectLine:
     start: date | None
     end: date | None
     planned_by_month: dict[int, float] = field(default_factory=dict)
-    review_by_month: dict[int, float] = field(default_factory=dict)
     sub_projects: set[str] = field(default_factory=set)
 
     @property
@@ -65,12 +57,8 @@ class ProjectLine:
         return sum(self.planned_by_month.values())
 
     @property
-    def review(self) -> float:
-        return sum(self.review_by_month.values())
-
-    @property
     def months(self) -> list[int]:
-        return sorted(set(self.planned_by_month) | set(self.review_by_month))
+        return sorted(self.planned_by_month)
 
 
 @dataclass
@@ -83,7 +71,6 @@ class DetailLine:
     contract: str
     sub_project: str
     planned: float | None
-    review: float | None
     start: date | None
     end: date | None
 
@@ -129,11 +116,6 @@ class EmployeeReport:
         return sum(values) if values else None
 
     @property
-    def review_total(self) -> float | None:
-        values = [m.review for m in self.records if m.review]
-        return sum(values) if values else None
-
-    @property
     def capacity_total(self) -> float | None:
         values = [m.capacity for m in self.records if m.capacity is not None and m.planned is not None]
         return sum(values) if values else None
@@ -152,19 +134,14 @@ class EmployeeReport:
     @property
     def next_available(self) -> MonthLine | None:
         """First month in the window with free hours above zero."""
-        for m in self.months:
-            if m.present and m.free is not None and m.free > e.EPS:
-                return m
-            if m.has_data and not m.present:
-                return None  # no record means unknown, never assume free
-        return None
+        return next((m for m in self.months if m.present and m.free is not None and m.free > e.EPS), None)
 
     def count_status(self, status: str) -> int:
         return sum(1 for m in self.records if m.status == status)
 
     @property
-    def estimated_months(self) -> int:
-        return sum(1 for m in self.records if m.estimated)
+    def allocated_months(self) -> int:
+        return sum(1 for m in self.records if m.allocated)
 
     @property
     def project_months(self) -> int:
@@ -204,19 +181,19 @@ def build_employee_report(
                 label=views.month_label(m),
                 has_data=m in snap.months_with_data,
                 present=em is not None,
+                allocated=bool(em and em.named_rows),
                 capacity=em.capacity if em else None,
                 planned=em.planned if em else None,
-                review=em.unresolved_hours if em else None,
                 free=em.remaining if em else None,
                 projects=em.project_count if em else None,
-                contract_category=em.contract_category if em else None,
+                contract_category=(em.contract_category or None) if em else None,
                 status=em.status if em else None,
                 reason=em.status_reason if em else None,
             )
         )
 
     projects: dict[str, ProjectLine] = {}
-    sub_hours: dict[tuple[int, str, str], list[float | None]] = defaultdict(lambda: [None, None])
+    sub_hours: dict[tuple[int, str, str], float] = {}
     sub_dates: dict[tuple[int, str, str], list[date]] = defaultdict(list)
     for r in snap.rows_by_employee().get(emp.key, []):
         if (emp.key, r.month) not in snap.employee_months or r.month is None:
@@ -237,20 +214,13 @@ def build_employee_report(
             projects[pid] = line
         sub = e.sub_project_label(r.sub_project_name)
         line.sub_projects.add(sub)
-        slot = sub_hours[(r.month, pid, sub)]
-        if r.status == e.VALID and r.effort is not None:
-            line.planned_by_month[r.month] = line.planned_by_month.get(r.month, 0.0) + r.effort
-            slot[0] = (slot[0] or 0.0) + r.effort
-        elif r.status == e.UNRESOLVED and r.effort is not None:
-            line.review_by_month[r.month] = line.review_by_month.get(r.month, 0.0) + r.effort
-            slot[1] = (slot[1] or 0.0) + r.effort
-        elif r.status == e.PLACEHOLDER:
-            line.planned_by_month.setdefault(r.month, 0.0)
-            slot[0] = slot[0] or 0.0
+        hours = r.effort if r.status == e.VALID else 0.0
+        line.planned_by_month[r.month] = line.planned_by_month.get(r.month, 0.0) + hours
+        sub_hours[(r.month, pid, sub)] = sub_hours.get((r.month, pid, sub), 0.0) + hours
         sub_dates[(r.month, pid, sub)] += [d for d in (r.start_date, r.end_date) if d]
 
     details = []
-    for (month, pid, sub), (planned, review) in sorted(sub_hours.items(), key=lambda kv: (kv[0][0], projects[kv[0][1]].name.casefold(), kv[0][2])):
+    for (month, pid, sub), planned in sorted(sub_hours.items(), key=lambda kv: (kv[0][0], projects[kv[0][1]].name.casefold(), kv[0][2])):
         line = projects[pid]
         dates = sub_dates[(month, pid, sub)]
         details.append(
@@ -263,13 +233,12 @@ def build_employee_report(
                 contract=line.contract,
                 sub_project=sub,
                 planned=planned,
-                review=review,
                 start=min(dates) if dates else line.start,
                 end=max(dates) if dates else line.end,
             )
         )
 
-    ordered = sorted(projects.values(), key=lambda p: (-p.planned, -p.review, p.name.casefold()))
+    ordered = sorted(projects.values(), key=lambda p: (-p.planned, p.name.casefold()))
     snapshot = skills_snapshot if skills_snapshot is not None else skills_mod.get_skills_snapshot()
     return EmployeeReport(
         generated_at=generated_at or datetime.now(),

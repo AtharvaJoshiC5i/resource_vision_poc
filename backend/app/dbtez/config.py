@@ -92,8 +92,8 @@ class ProjectTrackFields:
                 if len(raw) > 128 or any(ord(c) < 32 for c in raw) or "]" in raw or "'" in raw:
                     raise ConfigError(f"{var} is not a valid column name")
                 values[attr] = raw
-        # The API view has no sub-project column. Without one, every row of an employee in the same project
-        # and month looks like a duplicate and the whole month becomes Unverified. "Workstream Name" is the
+        # The API view has no sub-project column. Without one, an employee's rows in the same project
+        # and month cannot be told apart. "Workstream Name" is the
         # closest field, so it is used by default (ASSUMPTION: confirm with Project Track). "none" turns it off.
         sub_raw = (env.get("DBTEZ_PT_SUBPROJECT_COLUMN") or "").strip()
         if not sub_raw:

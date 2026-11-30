@@ -1,7 +1,8 @@
 """Load the precomputed rv2_* tables (see backend/sql/rv2_schema.sql) into a Snapshot.
 
-The heavy rules run in SQL during dbo.rv2_Refresh. This module only reads the
-small result tables, so a reload is fast and happens only when the version changes.
+dbo.rv2_Refresh prepares the employee, project and allocation tables. Availability statuses are
+calculated here by the engine from those allocation rows. A reload happens only when the version
+changes.
 """
 
 from __future__ import annotations
@@ -24,14 +25,9 @@ SELECT EmployeeKey, EmployeeCode, Name, NameSource, HrMatched, DatesValid, Joini
        EmployeeStatus, PrimaryCapability, SecondaryCapability, Grade, Country, Location, Division,
        Department, Email, ManagerName, ManagerCode, EmploymentType
 FROM dbo.rv2_Employee"""
-EMPLOYEE_MONTHS = """
-SELECT EmployeeKey, MonthKey, Capacity, NamedRows, ValidRows, PlaceholderRows, UnresolvedRows,
-       ProjectCount, RawHours, VerifiedHours, UnresolvedHours, Planned, Remaining, Status,
-       StatusReason, ContractCategory
-FROM dbo.rv2_EmployeeMonth"""
 ALLOCATIONS = """
 SELECT SourceRowId, EmployeeKey, MonthKey, ProjectId, ProposalNumber, SubProject, Effort,
-       RowStatus, Reason, ContractType, StartDate, EndDate
+       ContractType, StartDate, EndDate
 FROM dbo.rv2_Allocation"""
 PROJECTS = """
 SELECT ProjectId, ProjectName, ClientBU, ProjectStatus, ProjectLead, ContractType, ContractCategory,
@@ -120,26 +116,13 @@ def load_snapshot_from_facts() -> tuple[e.Snapshot, dict[str, Any]]:
         for r in fetch_rows(EMPLOYEES)
     }
 
-    employee_months = {
-        (r["EmployeeKey"], int(r["MonthKey"])): e.EmployeeMonth(
-            key=r["EmployeeKey"], month=int(r["MonthKey"]), capacity=_f(r["Capacity"]),
-            named_rows=r["NamedRows"], valid_rows=r["ValidRows"], placeholder_rows=r["PlaceholderRows"],
-            unresolved_rows=r["UnresolvedRows"], project_count=r["ProjectCount"],
-            raw_hours=float(r["RawHours"]), verified_hours=_f(r["VerifiedHours"]),
-            unresolved_hours=_f(r["UnresolvedHours"]), planned=_f(r["Planned"]),
-            remaining=_f(r["Remaining"]), status=r["Status"], status_reason=r["StatusReason"],
-            contract_category=r["ContractCategory"],
-        )
-        for r in fetch_rows(EMPLOYEE_MONTHS)
-    }
-
     rows = [
         e.PtRow(
             row_id=r["SourceRowId"], project_id=r["ProjectId"], proposal_number=r["ProposalNumber"],
             sub_project_name=r["SubProject"], employee_key=r["EmployeeKey"], employee_code=None,
-            month=int(r["MonthKey"]), month_valid=True, effort=_f(r["Effort"]), is_override=False,
+            month=int(r["MonthKey"]), effort=_f(r["Effort"]), is_override=False,
             contract_type=r["ContractType"], start_date=r["StartDate"], end_date=r["EndDate"],
-            status=r["RowStatus"], reason=r["Reason"],
+            status=e.row_status(r["EmployeeKey"] is not None, _f(r["Effort"])),
         )
         for r in fetch_rows(ALLOCATIONS)
     ]
@@ -156,6 +139,15 @@ def load_snapshot_from_facts() -> tuple[e.Snapshot, dict[str, Any]]:
             client=clients.get(r["ProjectId"]),
         )
 
+    # Availability is worked out here from the allocation rows, not read from rv2_EmployeeMonth, so
+    # Azure follows exactly the same rules as every other source.
+    capacity = _f(meta.get("CapacityHours")) or e.CAPACITY_HOURS
+    employee_months = e.build_employee_months(rows, employees, window, capacity)
+    quality = {r["Name"]: int(r["Value"]) for r in fetch_rows(QUALITY) if r["Name"] != "unresolved_rows"}
+    quality["rows_outside_employment"] = sum(
+        1 for r in rows if r.named and (r.employee_key, r.month) not in employee_months
+    )
+
     snapshot = e.Snapshot(
         today=meta["TodayDate"] if isinstance(meta["TodayDate"], date) else date.today(),
         window=window,
@@ -164,7 +156,7 @@ def load_snapshot_from_facts() -> tuple[e.Snapshot, dict[str, Any]]:
         employees=employees,
         employee_months=employee_months,
         projects=projects,
-        data_quality={r["Name"]: int(r["Value"]) for r in fetch_rows(QUALITY)},
+        data_quality=quality,
     )
     snapshot.bench_history = _bench_history(window[0]) if window else None
     return snapshot, meta

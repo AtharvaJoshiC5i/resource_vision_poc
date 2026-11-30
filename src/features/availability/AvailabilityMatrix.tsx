@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import type { AvailabilityMatrix, AvailabilityStatus, MatrixCell } from "../../api/types";
 import {
   HrMatchFlag,
+  RepeatedFlag,
   StatusBadge,
   StatusChip,
   buttonClass,
@@ -19,7 +20,7 @@ import {
   tableStickyColClass,
 } from "../../components/ui/tableClasses";
 import { EMPTY, hours } from "../../lib/format";
-import { NO_RECORD_FILTER, STATUS_ORDER, STATUS_STYLE } from "../../lib/status";
+import { STATUS_ORDER, STATUS_STYLE } from "../../lib/status";
 import { TENURE_HINT, clientSummary } from "../../lib/tags";
 
 const STATUSES_WITH_REMAINING_HOURS: AvailabilityStatus[] = [
@@ -49,6 +50,7 @@ function MatrixEmployeeIdentity({ row }: { row: MatrixRow }) {
     <>
       {row.tenure === "Fresher" ? <TenureBadge /> : null}
       {!row.hr_match ? <HrMatchFlag className="max-w-full" /> : null}
+      {row.repeated_months.length > 0 ? <RepeatedFlag months={row.repeated_months} className="max-w-full" /> : null}
     </>
   );
 
@@ -75,7 +77,7 @@ function MatrixEmployeeIdentity({ row }: { row: MatrixRow }) {
               <p className="mt-0.5 truncate text-xs leading-4 text-muted">{row.business_vertical}</p>
             </Tooltip>
           ) : null}
-          {row.tenure === "Fresher" || !row.hr_match ? (
+          {row.tenure === "Fresher" || !row.hr_match || row.repeated_months.length > 0 ? (
             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">{badges}</div>
           ) : null}
         </div>
@@ -107,27 +109,25 @@ function ClientCell({ clients }: { clients: string[] }) {
 }
 
 function CellView({ cell, monthLabel }: { cell: MatrixCell; monthLabel: string }) {
-  if (cell.state === "blank") {
-    return <span aria-label={`${monthLabel}: no Project Track data for this month`} />;
-  }
   if (cell.state === "none") {
     return (
-      <Tooltip content="No Project Track record (not zero, not available)">
-        <span className="rv-status-tile rv-status-tile--empty" aria-label={`${monthLabel}: no record`}>
+      <Tooltip content="Not employed this month">
+        <span className="rv-status-tile rv-status-tile--empty" aria-label={`${monthLabel}: not employed`}>
           {EMPTY}
         </span>
       </Tooltip>
     );
   }
   const style = STATUS_STYLE[cell.status];
-  const detail =
+  const remaining =
     cell.remaining_hours !== null ? `${hours(cell.remaining_hours)} h remaining` : cell.reason;
+  const detail = cell.repeated ? `${remaining}. Has repeated entries to check` : remaining;
   const showRemaining =
     STATUSES_WITH_REMAINING_HOURS.includes(cell.status) && cell.remaining_hours !== null;
   return (
     <Tooltip content={`${cell.status}: ${detail}`}>
       <span
-        className="rv-status-tile"
+        className={`rv-status-tile ${cell.repeated ? "outline-1 outline-offset-1 outline-dashed outline-warning-ink" : ""}`}
         style={{ backgroundColor: style.bg, color: style.fg }}
         aria-label={`${monthLabel}: ${cell.status}, ${detail}`}
       >
@@ -151,7 +151,10 @@ export function MatrixLegend({
   selected,
   onToggle,
   onClear,
+  showRepeated = false,
 }: {
+  /** Explain the dashed outline, only when a row in view has repeated entries. */
+  showRepeated?: boolean;
   selected?: string[];
   onToggle?: (value: string) => void;
   onClear?: () => void;
@@ -159,9 +162,9 @@ export function MatrixLegend({
   const interactive = Boolean(onToggle);
   const anyActive = (selected?.length ?? 0) > 0;
 
-  const item = (value: string, content: ReactNode, muted = false) => {
+  const item = (value: string, content: ReactNode) => {
     if (!interactive) {
-      return <span className={`flex items-center gap-2 ${muted ? "text-muted" : ""}`}>{content}</span>;
+      return <span className="flex items-center gap-2">{content}</span>;
     }
     const active = selected?.includes(value) ?? false;
     return (
@@ -174,7 +177,7 @@ export function MatrixLegend({
             ? "border-primary/45 bg-primary-soft font-medium text-ink shadow-(--shadow-control)"
             : `border-transparent hover:border-card-border hover:bg-surface hover:shadow-(--shadow-control) ${
                 anyActive ? "opacity-60 hover:opacity-100" : ""
-              } ${muted ? "text-muted hover:text-ink-soft" : "text-ink-soft"}`
+              } text-ink-soft`
         }`}
       >
         {content}
@@ -196,24 +199,6 @@ export function MatrixLegend({
             )}
           </li>
         ))}
-        <li>
-          {item(
-            NO_RECORD_FILTER,
-            <>
-              <span aria-hidden="true" className="inline-grid h-5 w-5 place-items-center text-border">
-                {EMPTY}
-              </span>
-              No record
-            </>,
-            true,
-          )}
-        </li>
-        <li className={interactive ? "px-2" : ""}>
-          <span className="flex items-center gap-2 text-muted">
-            <span aria-hidden="true" className="inline-block h-5 w-5 rounded-md border border-hairline bg-surface" />
-            No Project Track data
-          </span>
-        </li>
         {interactive && anyActive && onClear ? (
           <li>
             <button type="button" onClick={onClear} className="h-8 touch:h-10 rounded-lg px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary-soft">
@@ -223,6 +208,7 @@ export function MatrixLegend({
         ) : null}
         <li className="basis-full px-2 text-muted sm:ml-auto sm:basis-auto">
           {interactive ? "Select a status to filter. Figures show hours remaining" : "Figures show hours remaining"}
+          {showRepeated ? ". A dashed outline marks repeated entries" : ""}
         </li>
       </ul>
     </div>
@@ -231,13 +217,11 @@ export function MatrixLegend({
 
 /** Phone layout: one month at a time, one row per employee, with the detail that the matrix shows on hover. */
 function MonthStatus({ cell }: { cell: MatrixCell | undefined }) {
-  if (!cell || cell.state === "blank") {
-    return <span className="shrink-0 text-xs text-muted">No Project Track data</span>;
+  if (!cell || cell.state === "none") {
+    return <span className="shrink-0 text-xs text-muted">Not employed</span>;
   }
-  if (cell.state === "none") {
-    return <span className="shrink-0 text-xs text-muted">No record</span>;
-  }
-  const detail = cell.remaining_hours !== null ? `${hours(cell.remaining_hours)} h remaining` : cell.reason;
+  const remaining = cell.remaining_hours !== null ? `${hours(cell.remaining_hours)} h remaining` : cell.reason;
+  const detail = cell.repeated ? `${remaining}. Repeated entries to check` : remaining;
   return (
     <span className="flex max-w-[55%] shrink-0 flex-col items-end gap-0.5 text-right">
       <StatusBadge status={cell.status} />

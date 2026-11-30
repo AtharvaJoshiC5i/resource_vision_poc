@@ -6,6 +6,7 @@ import { MultiSelect } from "../../components/ui/MultiSelect";
 import { OrgKpiStrip } from "../../components/ui/OrgKpiStrip";
 import { SkillsFilter } from "../../components/ui/SkillsFilter";
 import { TableCard } from "../../components/ui/TableCard";
+import { STATUS_ORDER } from "../../lib/status";
 import { integer } from "../../lib/format";
 import { listOptions, tenureOptions } from "../../lib/tags";
 import { EmptyBlock, ErrorBlock, Pagination, TableSkeleton } from "../../components/ui/primitives";
@@ -28,8 +29,10 @@ export function EmployeeDirectory({
   const options = useApi<AvailabilityOptions>("/availability/options");
   const skillOptions = useApi<SkillOptions>("/skills/options");
   const months = url.getAll("months");
-  const statuses = url.getAll("status");
+  // Old links may still carry a retired status; ignore anything that is not a current one.
+  const statuses = url.getAll("status").filter((s) => (STATUS_ORDER as string[]).includes(s));
   const capabilities = url.getAll("cap");
+  const secondaryCapabilities = url.getAll("cap2");
   const grades = url.getAll("grade");
   const locations = url.getAll("loc");
   const query = url.getOne("q");
@@ -41,7 +44,7 @@ export function EmployeeDirectory({
   const squad = url.getAll("squad");
 
   const filterKey = JSON.stringify([
-    months, statuses, capabilities, grades, locations, query, skillNames, skillLevels, verticals, clients, tenures,
+    months, statuses, capabilities, secondaryCapabilities, grades, locations, query, skillNames, skillLevels, verticals, clients, tenures,
     squad,
   ]);
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
@@ -53,6 +56,7 @@ export function EmployeeDirectory({
     () => ({
       months,
       capability: capabilities,
+      secondary_capability: secondaryCapabilities,
       grade: grades,
       location: locations,
       skill: skillNames,
@@ -80,6 +84,7 @@ export function EmployeeDirectory({
     months.length ||
       statuses.length ||
       capabilities.length ||
+      secondaryCapabilities.length ||
       grades.length ||
       locations.length ||
       query ||
@@ -95,6 +100,7 @@ export function EmployeeDirectory({
     (months.length > 0 ? 1 : 0) +
     (statuses.length > 0 ? 1 : 0) +
     (capabilities.length > 0 ? 1 : 0) +
+    (secondaryCapabilities.length > 0 ? 1 : 0) +
     (grades.length > 0 ? 1 : 0) +
     (locations.length > 0 ? 1 : 0) +
     (query ? 1 : 0) +
@@ -105,13 +111,14 @@ export function EmployeeDirectory({
     (squad.length > 0 ? 1 : 0);
   const activeMore =
     (capabilities.length > 0 ? 1 : 0) +
+    (secondaryCapabilities.length > 0 ? 1 : 0) +
     (grades.length > 0 ? 1 : 0) +
     (tenures.length > 0 ? 1 : 0) +
     (skillNames.length > 0 || skillLevels.length > 0 ? 1 : 0);
 
   const resetFilters = () =>
     url.setValues({
-      months: [], q: null, status: [], cap: [], grade: [], loc: [], skill: [], skilllevel: [], skillmatch: null,
+      months: [], q: null, status: [], cap: [], grade: [], loc: [], cap2: [], skill: [], skilllevel: [], skillmatch: null,
       bv: [], client: [], tenure: [], squad: [],
     });
 
@@ -189,10 +196,17 @@ export function EmployeeDirectory({
               />
               <MultiSelect
                 variant="pill"
-                label="Capability"
+                label="Primary capability"
                 options={listOptions(options.data?.capabilities)}
                 selected={capabilities}
                 onChange={(values) => url.setValues({ cap: values })}
+              />
+              <MultiSelect
+                variant="pill"
+                label="Secondary capability"
+                options={listOptions(options.data?.secondary_capabilities)}
+                selected={secondaryCapabilities}
+                onChange={(values) => url.setValues({ cap2: values })}
               />
               <MultiSelect
                 variant="pill"
@@ -232,6 +246,7 @@ export function EmployeeDirectory({
           }
           toolbar={
             <MatrixLegend
+              showRepeated={matrix.data?.rows.some((row) => row.repeated_months.length > 0)}
               selected={statuses}
               onToggle={(value) =>
                 url.setValues({ status: statuses.includes(value) ? statuses.filter((s) => s !== value) : [...statuses, value] })

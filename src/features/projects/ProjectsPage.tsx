@@ -800,7 +800,7 @@ function ProjectStaffing({ detail, reportingWindowLabel: fullWindowLabel }: { de
           label="Planned hours"
           value={summary.planned_hours !== null ? hours(summary.planned_hours) : EMPTY}
           unit="h"
-          caption="Verified planned effort in the window"
+          caption="Recorded planned effort in the window"
         />
         <StaffingStat
           label="Months with data"

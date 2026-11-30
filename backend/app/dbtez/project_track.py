@@ -227,7 +227,7 @@ def map_project_track_rows(
     if optional_missing:
         report.warnings.append(
             "Not supplied by configuration, left empty: " + ", ".join(optional_missing)
-            + (". Without is_override the engine marks every named row unresolved." if "is_override" in optional_missing else ".")
+            + "."
         )
 
     for record in records:

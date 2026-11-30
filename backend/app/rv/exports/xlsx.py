@@ -53,21 +53,18 @@ STATUS_COLOURS: dict[str, tuple[str, str]] = {  # status: (fill, text)
     e.PARTIALLY_AVAILABLE: ("#EEE3FC", PRIMARY),
     e.FULLY_COMMITTED: ("#EEE5FA", INDIGO),
     e.OVER_ALLOCATED: ("#FCEBEB", ERROR_INK),
-    e.UNVERIFIED: (WARNING_SOFT, WARNING_INK),
 }
 STATUS_LETTER = {
     e.FULLY_AVAILABLE: "F",
     e.PARTIALLY_AVAILABLE: "P",
     e.FULLY_COMMITTED: "C",
     e.OVER_ALLOCATED: "O",
-    e.UNVERIFIED: "U",
 }
 STATUS_MEANING = {
-    e.FULLY_AVAILABLE: "No effort is planned. The full monthly capacity is free.",
+    e.FULLY_AVAILABLE: "No effort is planned, or there is no Project Track record. The full monthly capacity is free.",
     e.PARTIALLY_AVAILABLE: "Some hours are planned and some capacity is still free.",
     e.FULLY_COMMITTED: "Planned hours equal the monthly capacity.",
     e.OVER_ALLOCATED: "Planned hours exceed the monthly capacity.",
-    e.UNVERIFIED: "Capacity or planned hours could not be established: no HR match, invalid employment dates, or rows that need review.",
 }
 SKILL_ORDER = {"Expert": 0, "Advanced": 0, "Intermediate": 1, "Beginner": 2, "Not documented": 4}
 SKILL_COLOURS = {
@@ -171,18 +168,6 @@ def _hours_label(value: float | None) -> str:
 
 def _pct_label(value: float | None) -> str:
     return "Not known" if value is None else f"{value * 100:.0f}%"
-
-
-def _basis(m: MonthLine) -> str:
-    if not m.has_data:
-        return "No Project Track data"
-    if not m.present:
-        return "No record"
-    if m.estimated:
-        return "Estimated"
-    if m.status == e.UNVERIFIED:
-        return "Unverified"
-    return "Verified"
 
 
 # --------------------------------------------------------------------------- shared page parts
@@ -293,23 +278,21 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
     current = report.current
     nxt = report.next_available
     peak = report.peak
-    review = report.review_total
     tiles_top = [
-        ("Current status", status or "No record", (current.label if current else ""), STATUS_COLOURS.get(status or "", (None, INK))[1]),
+        ("Current status", status or "Not employed", (current.label if current else ""), STATUS_COLOURS.get(status or "", (None, INK))[1]),
         ("Next available", nxt.label if nxt else "None in window", f"{_hours_label(nxt.free)} free that month" if nxt else "No free hours recorded", INK),
-        ("Free hours", _hours_label(report.free_total), f"Across {len(report.records)} months with records", INK),
-        ("Planned hours", _hours_label(report.planned_total), "Verified effort in the window", INK),
-        ("Average utilisation", _pct_label(report.average_utilisation), f"Peak {_pct_label(peak.utilisation)} in {peak.label}" if peak else "No verified months", INK),
+        ("Free hours", _hours_label(report.free_total), f"Across {len(report.records)} months employed", INK),
+        ("Planned hours", _hours_label(report.planned_total), "Recorded effort in the window", INK),
+        ("Average utilisation", _pct_label(report.average_utilisation), f"Peak {_pct_label(peak.utilisation)} in {peak.label}" if peak else "No months in employment", INK),
     ]
     tiles_bottom = [
         ("Projects", str(len(report.projects)), f"{report.project_months} project-months", INK),
-        ("Months with records", f"{len(report.records)} of {len(months)}", f"{report.estimated_months} estimated" if report.estimated_months else "All from recorded data", INK),
+        ("Months with allocations", f"{report.allocated_months} of {len(months)}", f"{len(report.records) - report.allocated_months} with nothing assigned", INK),
         ("Fully available months", str(report.count_status(e.FULLY_AVAILABLE)), f"{report.count_status(e.PARTIALLY_AVAILABLE)} partially available", INK),
         ("Over-allocated months", str(report.count_status(e.OVER_ALLOCATED)), f"{report.count_status(e.FULLY_COMMITTED)} fully committed", ERROR_INK if report.count_status(e.OVER_ALLOCATED) else INK),
-        ("Hours needing review", _hours_label(review) if review else "None", "Not counted as verified" if review else "Nothing to review", WARNING_INK if review else INK),
     ]
-    spans = _spans(1, last_col, [1, 1, 1, 1, 1])
     for tiles in (tiles_top, tiles_bottom):
+        spans = _spans(1, last_col, [1] * len(tiles))
         ws.set_row(row, 18)
         ws.set_row(row + 1, 30)
         ws.set_row(row + 2, 18)
@@ -341,10 +324,10 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
         ws.write_string(row + 1, col, m.label.split(" ")[0], F(align="center", font_size=9.5, bold=True, font_color=PRIMARY if current_col else INK, bottom=1, bottom_color=HAIRLINE))
         if m.present and m.status:
             fill, ink = STATUS_COLOURS.get(m.status, (CANVAS, INK_SOFT))
-            letter = STATUS_LETTER.get(m.status, "?") + ("*" if m.estimated else "")
+            letter = STATUS_LETTER.get(m.status, "?")
             ws.write_string(row + 2, col, letter, F(align="center", bold=True, font_size=11, bg_color=fill, font_color=ink, left=5, left_color=SURFACE, right=5, right_color=SURFACE, top=1, top_color=SURFACE, bottom=1, bottom_color=SURFACE))
         else:
-            ws.write_string(row + 2, col, "No data" if not m.has_data else "None", F(align="center", font_size=7.5, font_color=FAINT, bg_color=BAND, left=5, left_color=SURFACE, right=5, right_color=SURFACE))
+            ws.write_string(row + 2, col, "—", F(align="center", font_size=7.5, font_color=FAINT, bg_color=BAND, left=5, left_color=SURFACE, right=5, right_color=SURFACE))
         free_fmt = F(cell, num_format=HOURS_SIGNED, font_color=ERROR_INK if (m.free or 0) < 0 else INK, bold=True)
         _num(ws, row + 3, col, m.free, free_fmt)
         _num(ws, row + 4, col, m.planned, F(cell, num_format=HOURS, font_color=INK_SOFT))
@@ -365,22 +348,19 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
         ws.write_string(row, col, STATUS_LETTER[s], F(align="center", bold=True, font_size=9, bg_color=fill, font_color=ink))
         _put(ws, row, col + 1, col + 2, s, F(font_size=8.5, font_color=INK_SOFT, indent=1))
         col += 3
-    if col <= last_col:
-        _put(ws, row, col, last_col, "* Estimated", F(font_size=8.5, font_color=MUTED, align="right"))
     row += 2
 
     # Chart and top projects start a fresh printed page
     ws.set_h_pagebreaks([row])
     ws.set_row(row, 24)
-    _put(ws, row, 1, last_col, "Planned, review and free hours by month", F(font_size=13, bold=True, font_color=INK))
+    _put(ws, row, 1, last_col, "Planned and free hours by month", F(font_size=13, bold=True, font_color=INK))
     row += 1
     chart = wb.add_chart({"type": "column", "subtype": "stacked"})
     count = len(months)
     cats = [chart_sheet, 1, 0, count, 0]
     series = [
         ("Planned", 1, PRIMARY),
-        ("Needs review", 2, WARNING),
-        ("Free", 3, LAVENDER),
+        ("Free", 2, LAVENDER),
     ]
     for name, col_idx, colour in series:
         chart.add_series({
@@ -395,7 +375,7 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
     line.add_series({
         "name": "Capacity",
         "categories": cats,
-        "values": [chart_sheet, 1, 4, count, 4],
+        "values": [chart_sheet, 1, 3, count, 3],
         "line": {"color": INK_SOFT, "width": 1.25, "dash_type": "dash"},
         "marker": {"type": "none"},
     })
@@ -460,11 +440,9 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
     # Notes
     row += 1
     notes = [
-        "Hours are recorded effort from Project Track. A blank cell means unknown, not zero.",
+        "Hours are recorded effort from Project Track. A month with no record counts as fully available.",
         f"Free hours are capacity ({report.capacity_hours:,.0f} h a month) minus planned hours. A negative value means over-allocated.",
     ]
-    if report.estimated_months:
-        notes.append("* Estimated months assume the standard capacity and count every recorded hour, including rows that need review.")
     for note in notes:
         _put(ws, row, 1, last_col, note, F(font_size=8, font_color=MUTED, indent=1))
         row += 1
@@ -479,14 +457,13 @@ def _overview(wb, F: _Formats, report: EmployeeReport, chart_sheet: str) -> None
 def _chart_data(wb, F: _Formats, report: EmployeeReport) -> str:
     name = "ChartData"
     ws = wb.add_worksheet(name)
-    for c, h in enumerate(["Month", "Planned", "Needs review", "Free", "Capacity"]):
+    for c, h in enumerate(["Month", "Planned", "Free", "Capacity"]):
         ws.write_string(0, c, h)
     for i, m in enumerate(report.months, start=1):
         ws.write_string(i, 0, m.label.split(" ")[0] + (" " + str(m.month // 100)[2:] if (i == 1 or m.month % 100 == 1) else ""))
         _num(ws, i, 1, m.planned if m.present else None, None)
-        _num(ws, i, 2, m.review if m.review else None, None)
-        _num(ws, i, 3, max(m.free, 0.0) if m.free is not None else None, None)
-        _num(ws, i, 4, m.capacity if m.present else None, None)
+        _num(ws, i, 2, max(m.free, 0.0) if m.free is not None else None, None)
+        _num(ws, i, 3, m.capacity if m.present else None, None)
     ws.hide()
     return name
 
@@ -495,8 +472,8 @@ def _chart_data(wb, F: _Formats, report: EmployeeReport) -> str:
 def _monthly(wb, F: _Formats, report: EmployeeReport) -> None:
     ws = wb.add_worksheet("Monthly availability")
     ws.set_tab_color(INDIGO)
-    headers = ["Month", "Status", "Basis", "Capacity h", "Planned h", "Needs review h", "Free h", "Utilisation", "Projects", "Contract category", "Status reason"]
-    widths = [15, 20, 13, 11, 11, 13, 11, 13, 9, 22, 60]
+    headers = ["Month", "Status", "Capacity h", "Planned h", "Free h", "Utilisation", "Projects", "Contract category", "Status reason"]
+    widths = [15, 20, 11, 11, 11, 13, 9, 22, 66]
     first = 1
     ws.set_column(0, 0, 2.5)
     for i, w in enumerate(widths):
@@ -504,7 +481,7 @@ def _monthly(wb, F: _Formats, report: EmployeeReport) -> None:
     last = first + len(headers) - 1
     top = _sheet_title(ws, F, report, "Monthly availability", f"{report.window_label}  |  capacity {report.capacity_hours:,.0f} h a month  |  source {report.source_label}", last)
     head = top
-    numeric = {3, 4, 5, 6, 7, 8}
+    numeric = {2, 3, 4, 5, 6}
     _header_row(ws, F, head, headers, first, numeric)
     r = head + 1
     for i, m in enumerate(report.months):
@@ -518,18 +495,14 @@ def _monthly(wb, F: _Formats, report: EmployeeReport) -> None:
             fill, sink = STATUS_COLOURS.get(m.status, (CANVAS, INK_SOFT))
             ws.write_string(r, first + 1, m.status, F(font_size=9.5, bold=True, bg_color=fill, font_color=sink, indent=1, bottom=1, bottom_color=SURFACE, top=1, top_color=SURFACE))
         else:
-            ws.write_string(r, first + 1, "No record" if m.has_data else "No data", F(base, font_color=FAINT, indent=1))
-        basis = _basis(m)
-        basis_ink = WARNING_INK if basis in ("Estimated", "Unverified") else ink
-        ws.write_string(r, first + 2, basis, F(base, font_color=basis_ink, indent=1))
-        _num(ws, r, first + 3, m.capacity, F(base, num_format=HOURS, font_color=ink))
-        _num(ws, r, first + 4, m.planned, F(base, num_format=HOURS, font_color=INK, bold=True))
-        _num(ws, r, first + 5, m.review if m.review else None, F(base, num_format=HOURS, font_color=WARNING_INK))
-        _num(ws, r, first + 6, m.free, F(base, num_format=HOURS_SIGNED, font_color=ERROR_INK if (m.free or 0) < 0 else INK, bold=True))
-        _num(ws, r, first + 7, m.utilisation, F(base, num_format=PERCENT, font_color=ink))
-        _num(ws, r, first + 8, m.projects, F(base, num_format="0", font_color=ink))
-        ws.write_string(r, first + 9, _text(m.contract_category), F(base, font_color=ink, indent=1))
-        ws.write_string(r, first + 10, _text(m.reason) or ("No Project Track data for this month" if not m.has_data else "No record this month"), F(base, font_color=MUTED, indent=1))
+            ws.write_string(r, first + 1, "Not employed", F(base, font_color=FAINT, indent=1))
+        _num(ws, r, first + 2, m.capacity, F(base, num_format=HOURS, font_color=ink))
+        _num(ws, r, first + 3, m.planned, F(base, num_format=HOURS, font_color=INK, bold=True))
+        _num(ws, r, first + 4, m.free, F(base, num_format=HOURS_SIGNED, font_color=ERROR_INK if (m.free or 0) < 0 else INK, bold=True))
+        _num(ws, r, first + 5, m.utilisation, F(base, num_format=PERCENT, font_color=ink))
+        _num(ws, r, first + 6, m.projects, F(base, num_format="0", font_color=ink))
+        ws.write_string(r, first + 7, _text(m.contract_category), F(base, font_color=ink, indent=1))
+        ws.write_string(r, first + 8, _text(m.reason) or "Not employed this month", F(base, font_color=MUTED, indent=1))
         r += 1
     last_data = r - 1
 
@@ -538,7 +511,6 @@ def _monthly(wb, F: _Formats, report: EmployeeReport) -> None:
     tot = dict(bold=True, font_size=9.5, top=2, top_color=INK_SOFT, bg_color=CANVAS, font_color=INK)
     ws.write_string(r, first, "Window total", F(tot, indent=1))
     ws.write_string(r, first + 1, f"{len(report.records)} of {len(report.months)} months", F(tot, font_color=MUTED, indent=1))
-    ws.write_blank(r, first + 2, None, F(tot))
 
     def col_range(offset: int) -> str:
         letter = xl_col_to_name(first + offset)
@@ -546,27 +518,26 @@ def _monthly(wb, F: _Formats, report: EmployeeReport) -> None:
 
     if last_data >= head + 1:
         cap_sum = sum(m.capacity for m in report.months if m.capacity is not None)
-        ws.write_formula(r, first + 3, f"=SUM({col_range(3)})", F(tot, num_format=HOURS), cap_sum)
-        ws.write_formula(r, first + 4, f"=SUM({col_range(4)})", F(tot, num_format=HOURS), report.planned_total or 0)
-        ws.write_formula(r, first + 5, f"=SUM({col_range(5)})", F(tot, num_format=HOURS, font_color=WARNING_INK), report.review_total or 0)
-        ws.write_formula(r, first + 6, f"=SUM({col_range(6)})", F(tot, num_format=HOURS_SIGNED), report.free_total or 0)
+        ws.write_formula(r, first + 2, f"=SUM({col_range(2)})", F(tot, num_format=HOURS), cap_sum)
+        ws.write_formula(r, first + 3, f"=SUM({col_range(3)})", F(tot, num_format=HOURS), report.planned_total or 0)
+        ws.write_formula(r, first + 4, f"=SUM({col_range(4)})", F(tot, num_format=HOURS_SIGNED), report.free_total or 0)
         ws.write_formula(
-            r, first + 7,
-            f'=IFERROR(SUMIFS({col_range(4)},{col_range(3)},"<>",{col_range(4)},"<>")/SUMIFS({col_range(3)},{col_range(4)},"<>"),"")',
+            r, first + 5,
+            f'=IFERROR(SUMIFS({col_range(3)},{col_range(2)},"<>",{col_range(3)},"<>")/SUMIFS({col_range(2)},{col_range(3)},"<>"),"")',
             F(tot, num_format=PERCENT),
             report.average_utilisation if report.average_utilisation is not None else "",
         )
-        ws.write_formula(r, first + 8, f"=SUM({col_range(8)})", F(tot, num_format="0"), report.project_months)
-        ws.conditional_format(head + 1, first + 7, last_data, first + 7, {"type": "data_bar", "bar_color": BAR, "bar_solid": True, "bar_no_border": True, "min_type": "num", "min_value": 0, "max_type": "num", "max_value": 1.25})
+        ws.write_formula(r, first + 6, f"=SUM({col_range(6)})", F(tot, num_format="0"), report.project_months)
+        ws.conditional_format(head + 1, first + 5, last_data, first + 5, {"type": "data_bar", "bar_color": BAR, "bar_solid": True, "bar_no_border": True, "min_type": "num", "min_value": 0, "max_type": "num", "max_value": 1.25})
     else:
-        for c in range(first + 3, first + 9):
+        for c in range(first + 2, first + 7):
             ws.write_blank(r, c, None, F(tot))
-    ws.write_string(r, first + 9, report.contract_category, F(tot, indent=1))
-    ws.write_blank(r, first + 10, None, F(tot))
+    ws.write_string(r, first + 7, report.contract_category, F(tot, indent=1))
+    ws.write_blank(r, first + 8, None, F(tot))
 
     r += 2
     for note in (
-        "Basis: Verified means capacity and planned hours were both established. Estimated months assume standard capacity.",
+        "A month with no Project Track record counts as fully available. A blank row means the person was not employed that month.",
         "Utilisation is planned hours divided by capacity. The bar is scaled to 125% so over-allocation stays visible.",
     ):
         _put(ws, r, first, last, note, F(font_size=8, font_color=MUTED, indent=1))
@@ -662,25 +633,6 @@ def _projects(wb, F: _Formats, report: EmployeeReport) -> None:
             _num(ws, r, month_first + j, m.free, F(free_fmt, num_format=HOURS_SIGNED, font_color=ERROR_INK if (m.free or 0) < 0 else MUTED))
         r += 1
 
-    review_projects = [p for p in report.projects if p.review]
-    if review_projects:
-        r += 1
-        ws.set_row(r, 22)
-        _put(ws, r, first, last, "Hours needing review (not counted above)", F(font_size=11, bold=True, font_color=WARNING_INK))
-        r += 1
-        for p in review_projects:
-            base = dict(font_size=9.5, bottom=1, bottom_color=HAIRLINE, bg_color=WARNING_SOFT)
-            ws.write_string(r, first, p.id, F(base, indent=1, font_color=MUTED))
-            ws.write_string(r, first + 1, p.name, F(base, indent=1, font_color=INK))
-            for c in range(first + 2, month_first):
-                ws.write_blank(r, c, None, F(base))
-            for j, m in enumerate(months):
-                _num(ws, r, month_first + j, p.review_by_month.get(m.month), F(base, num_format=HOURS, font_color=WARNING_INK))
-            ws.write_number(r, tail_first, p.review, F(base, num_format=HOURS, bold=True, font_color=WARNING_INK))
-            ws.write_blank(r, tail_first + 1, None, F(base))
-            ws.write_blank(r, tail_first + 2, None, F(base))
-            r += 1
-
     r += 1
     _put(ws, r, first, last, "Cells are shaded by hours: deeper lavender means more planned effort. Blank means no hours that month.", F(font_size=8, font_color=MUTED, indent=1))
     ws.freeze_panes(head + 1, first + 2)
@@ -695,15 +647,15 @@ def _projects(wb, F: _Formats, report: EmployeeReport) -> None:
 def _details(wb, F: _Formats, report: EmployeeReport) -> None:
     ws = wb.add_worksheet("Allocation detail")
     ws.set_tab_color(LAVENDER)
-    headers = ["Month", "Project ID", "Project", "Client / BU", "Project status", "Contract", "Sub-project", "Planned h", "Needs review h", "Start", "End"]
-    widths = [12, 13, 34, 28, 15, 21, 28, 11, 13, 12, 12]
+    headers = ["Month", "Project ID", "Project", "Client / BU", "Project status", "Contract", "Sub-project", "Planned h", "Start", "End"]
+    widths = [12, 13, 34, 28, 15, 21, 28, 11, 12, 12]
     first = 1
     ws.set_column(0, 0, 2.5)
     for i, w in enumerate(widths):
         ws.set_column(first + i, first + i, w)
     last = first + len(headers) - 1
     head = _sheet_title(ws, F, report, "Allocation detail", f"One line per month, project and sub-project  |  {len(report.details)} lines  |  filter any column, totals follow the filter", last)
-    _header_row(ws, F, head, headers, first, {7, 8})
+    _header_row(ws, F, head, headers, first, {7})
     r = head + 1
     prev_month = None
     for i, d in enumerate(report.details):
@@ -721,12 +673,11 @@ def _details(wb, F: _Formats, report: EmployeeReport) -> None:
         ws.write_string(r, first + 5, d.contract, F(base, indent=1))
         ws.write_string(r, first + 6, d.sub_project, F(base, indent=1, font_color=MUTED if d.sub_project == e.NO_SUB_PROJECT else INK_SOFT))
         _num(ws, r, first + 7, d.planned, F(base, num_format=HOURS, bold=True, font_color=INK))
-        _num(ws, r, first + 8, d.review, F(base, num_format=HOURS, font_color=WARNING_INK))
         for j, value in enumerate((d.start, d.end)):
             if value:
-                ws.write_datetime(r, first + 9 + j, value, F(base, num_format=DATE_FMT, font_color=MUTED))
+                ws.write_datetime(r, first + 8 + j, value, F(base, num_format=DATE_FMT, font_color=MUTED))
             else:
-                ws.write_blank(r, first + 9 + j, None, F(base))
+                ws.write_blank(r, first + 8 + j, None, F(base))
         r += 1
     last_data = r - 1
     if not report.details:
@@ -738,11 +689,11 @@ def _details(wb, F: _Formats, report: EmployeeReport) -> None:
         ws.write_string(r, first, "Total (visible rows)", F(tot, indent=1))
         for c in range(first + 1, first + 7):
             ws.write_blank(r, c, None, F(tot))
-        for offset, value, ink in ((7, sum(d.planned or 0 for d in report.details), INK), (8, sum(d.review or 0 for d in report.details), WARNING_INK)):
+        for offset, value, ink in ((7, sum(d.planned or 0 for d in report.details), INK),):
             letter = xl_col_to_name(first + offset)
             ws.write_formula(r, first + offset, f"=SUBTOTAL(109,{letter}{head + 2}:{letter}{last_data + 1})", F(tot, num_format=HOURS, font_color=ink), value)
+        ws.write_blank(r, first + 8, None, F(tot))
         ws.write_blank(r, first + 9, None, F(tot))
-        ws.write_blank(r, first + 10, None, F(tot))
         ws.autofilter(head, first, last_data, last)
     ws.freeze_panes(head + 1, first + 3)
     _page_setup(ws, repeat_to=head)
@@ -910,29 +861,23 @@ def _notes(wb, F: _Formats, report: EmployeeReport) -> None:
         ws.write_string(r, 2, s, F(font_size=9.5, bold=True, font_color=INK, indent=1, bottom=1, bottom_color=HAIRLINE))
         ws.write_string(r, 3, STATUS_MEANING[s], F(font_size=9.5, font_color=INK_SOFT, indent=1, text_wrap=True, bottom=1, bottom_color=HAIRLINE))
         r += 1
-    line("* Estimated", "Estimated: the month could not be verified, so capacity is assumed at the standard hours and every recorded hour is counted.")
     r += 1
 
     heading("Columns")
     for label, value in (
-        ("Capacity h", "Working hours available in the month. Set only when the employee is matched to an HR record with valid employment dates."),
-        ("Planned h", "Verified effort recorded in Project Track for the month."),
-        ("Needs review h", "Effort on rows that could not be verified, such as duplicates or rows without a month. Not included in planned hours."),
+        ("Capacity h", "Standard working hours in the month, for every month the person is employed."),
+        ("Planned h", "All effort recorded in Project Track for the month."),
         ("Free h", "Capacity minus planned hours. Negative values mean the employee is over-allocated."),
         ("Utilisation", "Planned hours divided by capacity."),
         ("Projects", "Distinct projects with a Project Track row for the employee that month."),
-        ("Basis", "Verified, Estimated, Unverified, No record (data exists for the month but not for this employee) or No Project Track data."),
     ):
         line(label, value)
     r += 1
 
     heading("Data quality for this employee")
     line("HR record", _text(report.profile.get("hr_match_status")) or "Not recorded")
-    line("Months with records", f"{len(report.records)} of {len(report.months)}")
-    line("Estimated months", str(report.estimated_months))
-    line("Unverified months", str(report.count_status(e.UNVERIFIED)))
-    review_months = sum(1 for m in report.records if m.review)
-    line("Months with review hours", str(review_months))
+    line("Months employed", f"{len(report.records)} of {len(report.months)}")
+    line("Months with allocations", f"{report.allocated_months} of {len(report.months)}")
     r += 1
 
     ws.set_row(r, 32)

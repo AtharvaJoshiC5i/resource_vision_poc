@@ -5,9 +5,13 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.rv import engine as e
+from app.rv import service, skills
 from app.rv import views as v
+from app.rv.skills import SkillsSnapshot
 from tests.test_engine import TODAY, hr, pt, snap
 
 
@@ -80,7 +84,7 @@ def test_vertical_tenure_and_client_filters_narrow_people():
     # Client filter matches anyone with the client anywhere in the window.
     assert keys(clients={"Globex"}) == {"E1", "E2"}
     k = v.availability_overview(s, v.Filters(business_verticals={"RCM"}))["kpis"]
-    assert k["total_employees"] == 1 and k["employee_months"]["total"] == 1
+    assert k["total_employees"] == 1 and k["employee_months"]["total"] == e.WINDOW_MONTHS
 
 
 def test_employee_detail_profile_has_tenure_and_clients():
@@ -95,7 +99,7 @@ def test_account_utilization_sums_verified_hours_per_client():
     out = v.account_utilization(tagged_snapshot(), v.Filters())
     by = {r["client"]: r for r in out["rows"]}
     assert by["Globex"]["planned_hours"] == 140 and by["Globex"]["employees"] == 2
-    # x9 has no HR match so its month is Unverified, but its row is still a valid 40 h row.
+    # x9 has no HR match; its 40 h row still counts.
     assert by["Acme"]["planned_hours"] == 120 and by["Acme"]["employees"] == 2
     assert out["rows"][0]["client"] == "Globex"  # sorted by planned hours
     assert out["totals"]["planned_hours"] == 310
@@ -111,3 +115,47 @@ def test_account_utilization_respects_filters_and_months():
     assert hls["totals"]["employees"] == 1
     one = v.account_utilization(s, v.Filters(clients={"Initech"}))
     assert [r["client"] for r in one["rows"]] == ["Initech"]
+
+
+def capability_snapshot():
+    people = [
+        hr("a", primary_capability="Data", secondary_capability="Cloud"),
+        hr("b", primary_capability="Data", secondary_capability="AI"),
+        hr("c", primary_capability="Cloud", secondary_capability="Data"),
+        hr("d", primary_capability=None, secondary_capability=None),
+    ]
+    return snap([pt("a", 202611, 80), pt("c", 202611, 176)], people)
+
+
+def test_options_list_primary_and_secondary_capabilities_separately():
+    o = v.availability_options(capability_snapshot())
+    assert o["capabilities"] == ["Cloud", "Data"]
+    assert o["secondary_capabilities"] == ["AI", "Cloud", "Data"]
+
+
+def test_primary_and_secondary_capability_filters():
+    s = capability_snapshot()
+
+    def keys(**kw):
+        return {r["key"] for r in v.availability_matrix(s, v.Filters(**kw))["rows"]}
+
+    assert keys(capabilities={"Data"}) == {"A", "B"}
+    assert keys(secondary_capabilities={"Data"}) == {"C"}  # never matches on the primary one
+    assert keys(secondary_capabilities={"Cloud", "AI"}) == {"A", "B"}
+    assert keys(capabilities={"Data"}, secondary_capabilities={"AI"}) == {"B"}  # both must match
+    assert keys(capabilities={"Cloud"}, secondary_capabilities={"AI"}) == set()
+    # The headline counts and charts narrow too, even with a month picked.
+    out = v.availability_overview(s, v.Filters(months=[202611], secondary_capabilities={"Cloud"}))
+    assert out["kpis"]["total_employees"] == 1 and out["months"][0]["total"] == 1
+
+
+def test_api_accepts_the_secondary_capability_filter(monkeypatch):
+    s = capability_snapshot()
+    monkeypatch.setattr(service, "get_snapshot", lambda: s)
+    monkeypatch.setattr(skills, "get_skills_snapshot", lambda: SkillsSnapshot())
+    client = TestClient(app)
+    params = {"capability": "Data", "secondary_capability": ["AI", "Data"]}
+    rows = client.get("/api/rv/availability/matrix", params=params).json()["rows"]
+    assert [r["key"] for r in rows] == ["B"]
+    kpis = client.get("/api/rv/availability/overview", params=params).json()["kpis"]
+    assert kpis["total_employees"] == 1

@@ -19,6 +19,9 @@ export function tenureOptions(bands: string[] | undefined) {
   }));
 }
 
+export const REPEATED_HINT =
+  "Project Track rows in one month with the same project, proposal, sub-project, hours, contract type and dates. All hours are counted.";
+
 export function listOptions(values: string[] | undefined) {
   return (values ?? []).map((v) => ({ value: v, label: v }));
 }

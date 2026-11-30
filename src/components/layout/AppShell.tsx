@@ -126,16 +126,6 @@ function SidebarFootnote({ meta, expanded }: { meta: Meta | null | undefined; ex
           {meta.data.load_summary.months_in_window ?? "?"} months. Totals are partial.
         </p>
       ) : null}
-      {meta.data?.load_summary?.unresolved_reasons &&
-      Object.keys(meta.data.load_summary.unresolved_reasons).length > 0 ? (
-        <p className="mt-1.5 text-xs leading-snug text-muted">
-          Rows needing review:{" "}
-          {Object.entries(meta.data.load_summary.unresolved_reasons)
-            .map(([reason, count]) => `${count} ${reason}`)
-            .join("; ")}
-          .
-        </p>
-      ) : null}
       {meta.sources ? <DataSourceSwitch sources={meta.sources} /> : null}
     </div>
   );

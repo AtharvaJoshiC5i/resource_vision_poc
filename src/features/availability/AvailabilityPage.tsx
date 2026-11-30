@@ -12,8 +12,8 @@ import { listOptions, tenureOptions } from "../../lib/tags";
 import { CONTRACT_CHART_COLOR, CONTRACT_ORDER, STATUS_ORDER, STATUS_STYLE } from "../../lib/status";
 import { MonthlyStackedChart, type ChartMonth } from "./MonthlyStackedChart";
 
-const FILTER_KEYS = ["months", "cc", "bv", "client", "tenure", "division", "cap", "grade", "loc", "skill", "skilllevel"];
-const MORE_KEYS = ["division", "cap", "grade", "tenure", "skill", "skilllevel"];
+const FILTER_KEYS = ["months", "cc", "bv", "client", "tenure", "division", "cap", "cap2", "grade", "loc", "skill", "skilllevel"];
+const MORE_KEYS = ["division", "cap", "cap2", "grade", "tenure", "skill", "skilllevel"];
 
 export function AvailabilityPage() {
   const url = useUrlFilters();
@@ -22,6 +22,7 @@ export function AvailabilityPage() {
   const contract = url.getAll("cc");
   const divisions = url.getAll("division");
   const capabilities = url.getAll("cap");
+  const secondaryCapabilities = url.getAll("cap2");
   const grades = url.getAll("grade");
   const locations = url.getAll("loc");
   const skillNames = url.getAll("skill");
@@ -36,6 +37,7 @@ export function AvailabilityPage() {
       contract_category: contract,
       division: divisions,
       capability: capabilities,
+      secondary_capability: secondaryCapabilities,
       grade: grades,
       location: locations,
       skill: skillNames,
@@ -59,7 +61,7 @@ export function AvailabilityPage() {
   const statusMonths: ChartMonth[] = (overview.data?.months ?? []).map((m) => ({
     month: m.month,
     label: m.label,
-    has_data: m.has_data,
+    has_data: true, // availability is known for every month: nothing assigned means fully available
     total: m.total,
     values: m.statuses,
   }));
@@ -67,7 +69,7 @@ export function AvailabilityPage() {
     month: m.month,
     label: m.label,
     has_data: m.has_data,
-    total: m.total,
+    total: m.contract_total,
     values: m.contracts,
   }));
   const kpis = overview.data?.kpis;
@@ -146,6 +148,13 @@ export function AvailabilityPage() {
                 options={listOptions(options.data?.capabilities)}
                 selected={capabilities}
                 onChange={(values) => url.setValues({ cap: values })}
+              />
+              <MultiSelect
+                variant="pill"
+                label="Secondary capability"
+                options={listOptions(options.data?.secondary_capabilities)}
+                selected={secondaryCapabilities}
+                onChange={(values) => url.setValues({ cap2: values })}
               />
               <MultiSelect
                 variant="pill"

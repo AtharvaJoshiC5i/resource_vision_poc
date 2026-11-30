@@ -532,10 +532,9 @@ def test_mapped_rows_feed_the_unchanged_engine():
     assert classified[1].status == e.UNTAGGED
 
 
-def test_without_override_column_the_engine_marks_rows_unresolved():
+def test_rows_without_an_override_column_still_count():
     rows, _ = map_project_track_rows([pt_record("E1", 2026, 5)], FIELDS)
-    status = e.classify_rows(rows)[0]
-    assert status.status == e.UNRESOLVED  # documented consequence of not assuming is_override
+    assert e.classify_rows(rows)[0].status == e.VALID
 
 
 # ----------------------------------------------------------------------------- ZingHR

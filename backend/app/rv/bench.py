@@ -104,9 +104,9 @@ def _employed(emp: e.Employee, month: int) -> bool:
 
 
 def _hours(snap: e.Snapshot, key: str, month: int) -> float:
-    """Every recorded hour in the month, including rows that need review. No record means zero."""
+    """Hours assigned in the month. No record means zero."""
     em = snap.employee_months.get((key, month))
-    return em.raw_hours if em else 0.0
+    return em.planned if em else 0.0
 
 
 def _today() -> date:
@@ -166,7 +166,8 @@ def build_bench(
     people: list[dict[str, Any]] = []
     for emp in snap.employees.values():
         if not (emp.hr_matched and emp.dates_valid):
-            if (emp.key, current) in snap.employee_months:  # has a record this month, employment unknown
+            record = snap.employee_months.get((emp.key, current))
+            if record is not None and record.named_rows:  # assigned this month, employment unknown
                 unclassified += 1
             continue
         if not _employed(emp, current) or not _in_bench_scope(emp):

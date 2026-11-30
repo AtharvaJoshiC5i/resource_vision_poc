@@ -21,14 +21,14 @@ FULLY_AVAILABLE = "Fully Available"
 PARTIALLY_AVAILABLE = "Partially Available"
 FULLY_COMMITTED = "Fully Committed"
 OVER_ALLOCATED = "Over-allocated"
-UNVERIFIED = "Unverified"
-STATUSES = (FULLY_AVAILABLE, PARTIALLY_AVAILABLE, FULLY_COMMITTED, OVER_ALLOCATED, UNVERIFIED)
+STATUSES = (FULLY_AVAILABLE, PARTIALLY_AVAILABLE, FULLY_COMMITTED, OVER_ALLOCATED)
 
 # Contract categories
 FTE_BASED = "FTE-Based"
 PROGRAM_BASED = "Program-Based"
 NOT_SPECIFIED = "Contract Not Specified"
 CONTRACT_CATEGORIES = (FTE_BASED, PROGRAM_BASED, NOT_SPECIFIED)
+NO_CONTRACT = ""  # a month with nothing assigned
 
 NOT_AVAILABLE = "Not available"
 NO_SUB_PROJECT = "(No sub-project)"
@@ -36,7 +36,6 @@ NO_SUB_PROJECT = "(No sub-project)"
 # Row statuses
 VALID = "valid"
 PLACEHOLDER = "placeholder"
-UNRESOLVED = "unresolved"
 UNTAGGED = "untagged"
 
 
@@ -118,14 +117,12 @@ class PtRow:
     employee_key: str | None
     employee_code: str | None
     month: int | None
-    month_valid: bool
     effort: float | None
     is_override: bool | None
     contract_type: str | None
     start_date: date | None
     end_date: date | None
     status: str = UNTAGGED
-    reason: str | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
@@ -133,62 +130,38 @@ class PtRow:
         return self.employee_key is not None
 
 
+def row_status(named: bool, effort: float | None) -> str:
+    """Every named row with positive hours counts. Zero, missing or negative effort adds no hours."""
+    if not named:
+        return UNTAGGED
+    return VALID if effort is not None and effort > 0 else PLACEHOLDER
+
+
 def classify_rows(pt_rows: list[dict[str, Any]]) -> list[PtRow]:
-    """Row preparation (spec section 1). ``included_default`` is never used."""
+    """Row preparation. Manual overrides, repeated rows and odd month dates all count in full:
+    any hours recorded against a person reduce that person's availability."""
     rows: list[PtRow] = []
     for raw in pt_rows:
         month_value = raw.get("month_key")
-        month = month_int(month_value) if month_value is not None else None
         effort = raw.get("effort")
-        rows.append(
-            PtRow(
-                row_id=raw.get("row_id"),
-                project_id=raw.get("project_id"),
-                proposal_number=raw.get("proposal_number"),
-                sub_project_name=raw.get("sub_project_name"),
-                employee_key=raw.get("employee_key"),
-                employee_code=raw.get("employee_code"),
-                month=month,
-                month_valid=month_value is not None and month_value.day == 1,
-                effort=float(effort) if effort is not None else None,
-                is_override=raw.get("is_override"),
-                contract_type=raw.get("contract_type"),
-                start_date=raw.get("start_date"),
-                end_date=raw.get("end_date"),
-                raw=raw,
-            )
+        row = PtRow(
+            row_id=raw.get("row_id"),
+            project_id=raw.get("project_id"),
+            proposal_number=raw.get("proposal_number"),
+            sub_project_name=raw.get("sub_project_name"),
+            employee_key=raw.get("employee_key"),
+            employee_code=raw.get("employee_code"),
+            month=month_int(month_value) if month_value is not None else None,
+            effort=float(effort) if effort is not None else None,
+            is_override=raw.get("is_override"),
+            contract_type=raw.get("contract_type"),
+            start_date=raw.get("start_date"),
+            end_date=raw.get("end_date"),
+            raw=raw,
         )
-
-    positives: dict[tuple, int] = defaultdict(int)
-    for row in rows:
-        if row.named and row.effort is not None and row.effort > 0:
-            positives[_group_key(row)] += 1
-
-    for row in rows:
-        if not row.named:
-            row.status = UNTAGGED
-            continue
-        if row.month is None:
-            row.status, row.reason = UNRESOLVED, "month_key missing"
-        elif not row.month_valid:
-            row.status, row.reason = UNRESOLVED, "month_key is not the first day of a month"
-        elif row.effort is None:
-            row.status, row.reason = UNRESOLVED, "effort missing"
-        elif row.effort < 0:
-            row.status, row.reason = UNRESOLVED, "negative effort"
-        elif row.is_override is None or row.is_override:
-            row.status, row.reason = UNRESOLVED, "override flag missing or manual override"
-        elif positives.get(_group_key(row), 0) >= 2:
-            row.status, row.reason = UNRESOLVED, "duplicate records with conflicting hours"
-        elif row.effort == 0:
-            row.status = PLACEHOLDER
-        else:
-            row.status = VALID
+        row.status = row_status(row.named, row.effort)
+        rows.append(row)
     return rows
-
-
-def _group_key(row: PtRow) -> tuple:
-    return (row.employee_key, row.month, row.project_id, row.proposal_number, row.sub_project_name)
 
 
 # --------------------------------------------------------------------------- employees
@@ -350,33 +323,100 @@ def tenure_band(joining: date | None, today: date) -> str:
     return FRESHER if months <= FRESHER_MAX_MONTHS else LATERAL
 
 
+# --------------------------------------------------------------------------- repeated rows
+@dataclass(frozen=True)
+class RepeatedEntry:
+    """Rows in a person's month that are copies of each other: the same project, proposal,
+    sub-project, hours, contract type, start date and end date (and month date, where known).
+
+    Rows that differ in any of these are separate bookings and are never flagged."""
+
+    month: int
+    project_id: str | None
+    proposal_number: int | None
+    sub_project: str
+    hours: tuple[float, ...]  # one entry per copy, all equal
+
+    @property
+    def total(self) -> float:
+        return float(sum(self.hours))
+
+
+def repeated_entries(month: int, rows: list[PtRow]) -> tuple[RepeatedEntry, ...]:
+    """Rows with zero or missing hours cannot inflate anything, so they are not counted."""
+    groups: dict[tuple, list[PtRow]] = defaultdict(list)
+    for row in rows:
+        if row.status == VALID:
+            key = (
+                row.project_id, row.proposal_number, sub_project_label(row.sub_project_name),
+                round(row.effort, 6), row.contract_type, row.start_date, row.end_date,
+                row.raw.get("month_key"),
+            )
+            groups[key].append(row)
+    found = [
+        RepeatedEntry(month, key[0], key[1], key[2], tuple(r.effort for r in copies))
+        for key, copies in groups.items()
+        if len(copies) > 1
+    ]
+    return tuple(sorted(found, key=lambda r: (r.project_id or "", r.proposal_number or 0, r.sub_project, r.hours)))
+
+
 # --------------------------------------------------------------------------- employee-month fact
 @dataclass
 class EmployeeMonth:
     key: str
     month: int
-    capacity: float | None
-    named_rows: int
+    capacity: float
+    named_rows: int  # Project Track rows this month; 0 means nothing is assigned
     valid_rows: int
     placeholder_rows: int
-    unresolved_rows: int
     project_count: int
-    raw_hours: float
-    verified_hours: float | None
-    unresolved_hours: float | None
-    planned: float | None
-    remaining: float | None
+    planned: float
+    remaining: float
     status: str
     status_reason: str
-    contract_category: str
+    contract_category: str  # NO_CONTRACT when nothing is assigned
+    repeated: tuple[RepeatedEntry, ...] = ()  # flagged for review; the hours still count
 
 
-def _employed(emp: Employee, month: int) -> bool:
-    if emp.joining is None:
+def is_employed(emp: Employee, month: int) -> bool:
+    """False only when the HR record shows the person had not joined yet, or had already left.
+
+    Without an HR record there are no dates to judge by, so the person counts as available. An exit
+    date earlier than the joining date belongs to a previous spell and is ignored.
+    """
+    if not emp.hr_matched:
+        return True
+    exit_date = emp.exit
+    if exit_date and emp.joining and exit_date < emp.joining:
+        exit_date = None
+    if emp.joining and emp.joining > month_end(month):
         return False
-    if emp.joining > month_end(month):
-        return False
-    return emp.exit is None or emp.exit >= month_start(month)
+    return exit_date is None or exit_date >= month_start(month)
+
+
+def availability_status(planned: float, remaining: float) -> str:
+    if round(remaining, 6) < 0:
+        return OVER_ALLOCATED
+    if round(remaining, 6) == 0:
+        return FULLY_COMMITTED
+    if round(planned, 6) == 0:
+        return FULLY_AVAILABLE
+    return PARTIALLY_AVAILABLE
+
+
+def _status_reason(emp: Employee, group: list[PtRow], planned: float) -> str:
+    if not group:
+        reason = "No Project Track record: full capacity available"
+    elif round(planned, 6) == 0:
+        reason = "Zero planned effort recorded: full capacity available"
+    else:
+        reason = "Based on Project Track hours"
+    if not emp.hr_matched:
+        reason += " (no HR record, standard capacity used)"
+    elif not emp.dates_valid:
+        reason += " (employment dates incomplete, standard capacity used)"
+    return reason
 
 
 def build_employee_months(
@@ -385,6 +425,7 @@ def build_employee_months(
     window: list[int],
     capacity_hours: float = CAPACITY_HOURS,
 ) -> dict[tuple[str, int], EmployeeMonth]:
+    """One fact for every employee in every window month they are employed, assigned or not."""
     in_window = set(window)
     groups: dict[tuple[str, int], list[PtRow]] = defaultdict(list)
     for row in rows:
@@ -392,69 +433,31 @@ def build_employee_months(
             groups[(row.employee_key, row.month)].append(row)
 
     result: dict[tuple[str, int], EmployeeMonth] = {}
-    for (key, month), group in groups.items():
-        emp = employees[key]
-        if emp.hr_matched and emp.dates_valid and not _employed(emp, month):
-            continue  # not employed this month: out of scope
-
-        valid = [r for r in group if r.status == VALID]
-        placeholders = [r for r in group if r.status == PLACEHOLDER]
-        unresolved = [r for r in group if r.status == UNRESOLVED]
-
-        capacity = capacity_hours if emp.hr_matched and emp.dates_valid else None
-        # An explicit zero is a valid value, never a missing one: a month whose rows are all zero-effort
-        # placeholders (and none unresolved) has verified hours of exactly 0. A month with no row at
-        # all never reaches this point; it stays "No record".
-        verified = sum(r.effort for r in valid) if valid else (0.0 if not unresolved else None)
-        unresolved_vals = [r.effort for r in unresolved if r.effort is not None]
-        unresolved_hours = sum(unresolved_vals) if unresolved_vals else None
-        raw_hours = sum(r.effort for r in group if r.effort is not None)
-
-        planned = verified if (not unresolved and emp.hr_matched) else None
-        remaining = capacity - planned if capacity is not None and planned is not None else None
-
-        if capacity is None or planned is None:
-            status = UNVERIFIED
-            if not emp.hr_matched:
-                reason = "Missing HR match: capacity not established"
-            elif capacity is None:
-                reason = "Employment dates invalid: capacity not established"
-            else:
-                reason = f"{len(unresolved)} record(s) need review"
-        else:
-            reason = (
-                "Zero planned effort recorded: full capacity available"
-                if round(planned, 6) == 0
-                else "Capacity and allocation resolved"
+    for key, emp in employees.items():
+        for month in window:
+            if not is_employed(emp, month):
+                continue
+            group = groups.get((key, month), [])
+            valid = [r for r in group if r.status == VALID]
+            planned = float(sum(r.effort for r in valid))
+            remaining = capacity_hours - planned
+            result[(key, month)] = EmployeeMonth(
+                key=key,
+                month=month,
+                capacity=capacity_hours,
+                named_rows=len(group),
+                valid_rows=len(valid),
+                placeholder_rows=len(group) - len(valid),
+                project_count=len({r.project_id for r in group if r.project_id}),
+                planned=planned,
+                remaining=remaining,
+                status=availability_status(planned, remaining),
+                status_reason=_status_reason(emp, group, planned),
+                contract_category=(
+                    contract_category_of({contract_class(r.contract_type) for r in group}) if group else NO_CONTRACT
+                ),
+                repeated=repeated_entries(month, group),
             )
-            rounded_remaining = round(remaining, 6)
-            if rounded_remaining < 0:
-                status = OVER_ALLOCATED
-            elif rounded_remaining == 0:
-                status = FULLY_COMMITTED
-            elif round(planned, 6) == 0:
-                status = FULLY_AVAILABLE
-            else:
-                status = PARTIALLY_AVAILABLE
-
-        result[(key, month)] = EmployeeMonth(
-            key=key,
-            month=month,
-            capacity=capacity,
-            named_rows=len(group),
-            valid_rows=len(valid),
-            placeholder_rows=len(placeholders),
-            unresolved_rows=len(unresolved),
-            project_count=len({r.project_id for r in group if r.project_id}),
-            raw_hours=raw_hours,
-            verified_hours=verified,
-            unresolved_hours=unresolved_hours,
-            planned=planned,
-            remaining=remaining,
-            status=status,
-            status_reason=reason,
-            contract_category=contract_category_of({contract_class(r.contract_type) for r in group}),
-        )
     return result
 
 
@@ -570,7 +573,6 @@ def build_snapshot(
     in_window = set(window)
     windowed_named = [r for r in rows if r.named and r.month in in_window]
     quality = {
-        "unresolved_rows": sum(1 for r in windowed_named if r.status == UNRESOLVED),
         "placeholder_rows": sum(1 for r in windowed_named if r.status == PLACEHOLDER),
         "missing_hr_match_employees": len(
             {r.employee_key for r in windowed_named if not employees[r.employee_key].hr_matched}

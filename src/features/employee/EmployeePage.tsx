@@ -18,7 +18,7 @@ import type {
 import { EmptyBlock, ErrorBlock, HrMatchFlag, LoadingBlock, Pill, SegmentedControl, StatusBadge, StatusChip, buttonClass } from "../../components/ui/primitives";
 import { useScrollEdges } from "../../hooks/useScrollEdges";
 import { useHoverCard, type HoverCardPosition } from "../../hooks/useHoverCard";
-import { tableClassDense, tableHeadClass, tableHeadLabelClass, tableTotalColClass } from "../../components/ui/tableClasses";
+import { tableClass, tableClassDense, tableHeadClass, tableHeadLabelClass, tableTotalColClass } from "../../components/ui/tableClasses";
 import { TableEmpty, TableNumeric } from "../../components/ui/tableCells";
 import { Tooltip as AppTooltip } from "../../components/ui/Tooltip";
 import { TableCard, TableScroll } from "../../components/ui/TableCard";
@@ -26,7 +26,7 @@ import { useApi } from "../../hooks/useApi";
 import { useUrlFilters } from "../../hooks/useUrlFilters";
 import { CHART_AXIS, CHART_CURSOR, CHART_GRID } from "../../lib/chart";
 import { EMPTY, compactMonth, hours, shortDate, text } from "../../lib/format";
-import { tenureLabel } from "../../lib/tags";
+import { REPEATED_HINT, tenureLabel } from "../../lib/tags";
 import { STATUS_ORDER, STATUS_STYLE, projectStatusTone } from "../../lib/status";
 import { DashboardPage, DetailChrome } from "../../components/layout/pageZones";
 import { EmployeeDirectory } from "./EmployeeDirectory";
@@ -70,7 +70,6 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
   const totals = useMemo(
     () => ({
       planned: sumHours(months, (m) => m.planned_hours),
-      review: sumHours(months, (m) => (m.unresolved_hours != null && m.unresolved_hours > 0 ? m.unresolved_hours : null)),
       free: sumHours(months, (m) => m.remaining_hours),
     }),
     [months],
@@ -83,7 +82,6 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
           <col className="rv-emp-trend-col--month" />
           <col className="rv-emp-trend-col--num" />
           <col className="rv-emp-trend-col--num" />
-          <col className="rv-emp-trend-col--num" />
           <col className="rv-emp-trend-col--status" />
         </colgroup>
         <thead>
@@ -93,9 +91,6 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
             </th>
             <th className={`${tableHeadClass} text-right`} scope="col">
               <span className={tableHeadLabelClass}>Planned h</span>
-            </th>
-            <th className={`${tableHeadClass} text-right`} scope="col">
-              <span className={tableHeadLabelClass}>Review h</span>
             </th>
             <th className={`${tableHeadClass} text-right`} scope="col">
               <span className={tableHeadLabelClass}>Free h</span>
@@ -123,17 +118,12 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
                 <TableNumeric strong={m.planned_hours !== null}>{hours(m.planned_hours)}</TableNumeric>
               </td>
               <td className="text-right align-middle">
-                <TableNumeric strong={m.unresolved_hours !== null && m.unresolved_hours > 0}>
-                  {hours(m.unresolved_hours)}
-                </TableNumeric>
-              </td>
-              <td className="text-right align-middle">
                 <TableNumeric strong={m.remaining_hours !== null}>{hours(m.remaining_hours)}</TableNumeric>
               </td>
               <td className="align-middle">
                 <AppTooltip
                   content={
-                    m.status_reason ?? (m.has_data ? "No record this month" : "No Project Track data for this month")
+                    m.status_reason ?? "Not employed this month"
                   }
                 >
                   <span className="rv-emp-trend-table__status">
@@ -145,7 +135,7 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
                     ) : m.present ? (
                       <StatusCell status={m.status} />
                     ) : (
-                      <TableEmpty title="No record this month" />
+                      <TableEmpty title="Not employed this month" />
                     )}
                   </span>
                 </AppTooltip>
@@ -162,9 +152,6 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
               <TableNumeric strong>{hours(totals.planned)}</TableNumeric>
             </td>
             <td className="text-right">
-              <TableNumeric strong>{hours(totals.review)}</TableNumeric>
-            </td>
-            <td className="text-right">
               <TableNumeric strong>{hours(totals.free)}</TableNumeric>
             </td>
             <td />
@@ -177,11 +164,6 @@ function MonthlyTable({ detail }: { detail: EmployeeDetail }) {
 
 const TREND_SERIES = [
   { key: "planned", label: "Planned", fill: "var(--color-primary)" },
-  {
-    key: "unresolved",
-    label: "Needs review",
-    fill: STATUS_STYLE.Unverified.chart,
-  },
   { key: "remaining", label: "Remaining", fill: "var(--color-lavender-light)" },
 ] as const;
 
@@ -235,8 +217,6 @@ function TrendChart({
     short: compactMonth(m.month),
     label: m.label,
     planned: m.planned_hours ?? undefined,
-    unresolved:
-      m.unresolved_hours !== null && m.unresolved_hours > 0 ? m.unresolved_hours : undefined,
     remaining: m.remaining_hours !== null && m.remaining_hours > 0 ? m.remaining_hours : undefined,
   }));
   const hasAnyHours = data.some((d) => TREND_SERIES.some((s) => d[s.key] !== undefined));
@@ -331,7 +311,6 @@ function TrendChart({
           <tr>
             <th>Month</th>
             <th>Planned</th>
-            <th>Needs review</th>
             <th>Remaining</th>
           </tr>
         </thead>
@@ -340,7 +319,6 @@ function TrendChart({
             <tr key={m.month}>
               <td>{m.label}</td>
               <td>{hours(m.planned_hours)}</td>
-              <td>{hours(m.unresolved_hours)}</td>
               <td>{hours(m.remaining_hours)}</td>
             </tr>
           ))}
@@ -382,7 +360,7 @@ function AvailabilityOverTime({
       footer={
         view === "table" ? (
           <p className="rv-emp-trend-card__foot">
-            Blank cells are unknown for that month, not zero. Window total sums months with values.
+            Blank cells are months when the person is not employed. Window total sums the other months.
           </p>
         ) : undefined
       }
@@ -451,35 +429,19 @@ const sum = (values: (number | null)[]) => {
 
 function EffortHours({
   planned,
-  unresolved,
   emphasize = true,
 }: {
   planned: number | null;
-  unresolved: number | null;
   emphasize?: boolean;
 }) {
-  const needsReview = unresolved !== null && unresolved > 0;
-  if (planned === null && !needsReview)
-    return <TableEmpty title="No hours recorded" />;
-  return (
-    <span className="inline-block text-right">
-      {planned !== null && (
-        <TableNumeric strong={emphasize}>{hours(planned)}</TableNumeric>
-      )}
-      {needsReview && (
-        <span className="mt-0.5 block text-xs font-medium tabular-nums text-warning-ink">
-          {hours(unresolved)} to review
-        </span>
-      )}
-    </span>
-  );
+  if (planned === null) return <TableEmpty title="No hours recorded" />;
+  return <TableNumeric strong={emphasize}>{hours(planned)}</TableNumeric>;
 }
 
 interface ProjectMonth {
   month: number;
   label: string;
   planned: number | null;
-  unresolved: number | null;
   children: AllocationChild[];
 }
 
@@ -491,7 +453,6 @@ interface EmployeeProject {
   contract: string;
   months: ProjectMonth[];
   planned: number | null;
-  unresolved: number | null;
 }
 
 /** Regroups the month-by-project allocation rows into one entry per project. */
@@ -509,7 +470,6 @@ function groupByProject(rows: AllocationRow[]): EmployeeProject[] {
         contract: row.contract,
         months: [],
         planned: null,
-        unresolved: null,
       };
       byId.set(row.project_id, project);
     }
@@ -518,7 +478,6 @@ function groupByProject(rows: AllocationRow[]): EmployeeProject[] {
       month: row.month,
       label: month,
       planned: single?.planned_hours ?? row.planned_hours,
-      unresolved: single?.unresolved_hours ?? row.unresolved_hours,
       children: row.children,
     });
   }
@@ -526,7 +485,6 @@ function groupByProject(rows: AllocationRow[]): EmployeeProject[] {
   for (const p of projects) {
     p.months.sort((a, b) => a.month - b.month);
     p.planned = sum(p.months.map((m) => m.planned));
-    p.unresolved = sum(p.months.map((m) => m.unresolved));
   }
   return projects.sort(
     (a, b) =>
@@ -667,10 +625,7 @@ function ProjectsTable({ detail }: { detail: EmployeeDetail }) {
                     <span className="rv-emp-project__range-secondary">{range.count}</span>
                   </td>
                   <td className="rv-table-total align-top text-right tabular-nums">
-                    <EffortHours
-                      planned={p.planned}
-                      unresolved={p.unresolved}
-                    />
+                    <EffortHours planned={p.planned} />
                   </td>
                 </tr>
                 {expanded &&
@@ -690,10 +645,7 @@ function ProjectsTable({ detail }: { detail: EmployeeDetail }) {
                           </div>
                         </td>
                         <td className="rv-table-total px-3 text-right tabular-nums">
-                          <EffortHours
-                            planned={m.planned}
-                            unresolved={m.unresolved}
-                          />
+                          <EffortHours planned={m.planned} />
                         </td>
                       </tr>
                       {m.children.length > 1 &&
@@ -708,11 +660,7 @@ function ProjectsTable({ detail }: { detail: EmployeeDetail }) {
                               </span>
                             </td>
                             <td className="rv-table-total px-3 text-right tabular-nums">
-                              <EffortHours
-                                planned={child.planned_hours}
-                                unresolved={child.unresolved_hours}
-                                emphasize={false}
-                              />
+                              <EffortHours planned={child.planned_hours} emphasize={false} />
                             </td>
                           </tr>
                         ))}
@@ -733,12 +681,8 @@ function useEmployeeProfileParts(detail: EmployeeDetail) {
   const windowLabel = employeeWindowLabel(months);
   const totalsStatus =
     totals.status && isStatus(totals.status) ? totals.status : undefined;
-  const reviewHours =
-    totals.unresolved_hours !== null && totals.unresolved_hours > 0
-      ? totals.unresolved_hours
-      : null;
-  const monthsWithRecords = months.filter((m) => m.present).length;
-  return { profile, months, totals, windowLabel, totalsStatus, reviewHours, monthsWithRecords };
+  const monthsWithAllocations = months.filter((m) => m.present && (m.project_count ?? 0) > 0).length;
+  return { profile, months, totals, windowLabel, totalsStatus, monthsWithAllocations };
 }
 
 /** Label above value, for the expandable details grid. */
@@ -1109,7 +1053,6 @@ interface MonthProject {
   client: string;
   status: string;
   planned: number | null;
-  unresolved: number | null;
   subProjects: number;
 }
 
@@ -1125,7 +1068,6 @@ function projectsByMonth(rows: AllocationRow[]): Map<number, MonthProject[]> {
       client: row.client_bu,
       status: row.status,
       planned: row.planned_hours,
-      unresolved: row.unresolved_hours,
       subProjects: row.children.length,
     });
     byMonth.set(row.month, list);
@@ -1168,7 +1110,6 @@ function MonthCard({
   onLeave: () => void;
 }) {
   const total = projects.reduce((sum, p) => sum + (p.planned ?? 0), 0);
-  const reviewTotal = projects.reduce((sum, p) => sum + (p.unresolved ?? 0), 0);
   const planned = month.planned_hours ?? 0;
   const load = capacity > 0 ? planned / capacity : 0;
   const over = load > 1;
@@ -1193,7 +1134,7 @@ function MonthCard({
             <StatusBadge status={month.status} />
           ) : (
             <span className="rv-soft-tag text-muted">
-              {month.has_data ? "No record" : "No Project Track data"}
+              Not employed
             </span>
           )}
         </div>
@@ -1229,12 +1170,6 @@ function MonthCard({
             <dt className="text-muted">Capacity</dt>
             <dd className="font-medium tabular-nums text-ink-soft">{hours(capacity)} h</dd>
           </div>
-          {month.unresolved_hours !== null && month.unresolved_hours > 0 ? (
-            <div className="flex items-center justify-between px-3 py-2">
-              <dt className="text-muted">Needs review</dt>
-              <dd className="font-semibold tabular-nums text-warning-ink">{hours(month.unresolved_hours)} h</dd>
-            </div>
-          ) : null}
         </dl>
       </header>
 
@@ -1247,9 +1182,9 @@ function MonthCard({
         </p>
         {projects.length === 0 ? (
           <p className="px-4 pb-5 pt-3 text-sm leading-5 text-muted">
-            {!month.has_data
-              ? "No Project Track data for this month."
-              : month.present
+            {!month.present
+              ? "Not employed this month."
+              : (month.project_count ?? 0) > 0
                 ? "A record exists, but no project hours are listed."
                 : "No project allocations this month."}
           </p>
@@ -1285,9 +1220,7 @@ function MonthCard({
                         {shareOfMonth(p.planned, total)}
                       </span>
                     </div>
-                    {p.unresolved !== null && p.unresolved > 0 ? (
-                      <p className="mt-1 text-[0.6875rem] font-medium tabular-nums text-warning-ink">{hours(p.unresolved)} h to review</p>
-                    ) : p.subProjects > 1 ? (
+                    {p.subProjects > 1 ? (
                       <p className="mt-1 text-[0.6875rem] text-muted">{p.subProjects} sub-projects</p>
                     ) : null}
                   </div>
@@ -1307,12 +1240,6 @@ function MonthCard({
             <span className="text-muted">Total planned</span>
             <span className="font-semibold tabular-nums text-ink">{hours(total)} h</span>
           </div>
-          {reviewTotal > 0 ? (
-            <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-muted">Plus hours to review</span>
-              <span className="font-medium tabular-nums text-warning-ink">{hours(reviewTotal)} h</span>
-            </div>
-          ) : null}
         </footer>
       ) : null}
     </div>,
@@ -1343,10 +1270,8 @@ function MonthTile({
   const count = projects.length || (month.project_count ?? 0);
 
   let face: ReactNode;
-  if (!month.has_data) {
-    face = <span className="rv-emp-month__face rv-emp-month__face--empty">No data</span>;
-  } else if (!month.present || !style) {
-    face = <span className="rv-emp-month__face rv-emp-month__face--muted">No record</span>;
+  if (!month.present || !style) {
+    face = <span className="rv-emp-month__face rv-emp-month__face--muted">Not employed</span>;
   } else {
     face = (
       <span className="rv-emp-month__face" style={{ backgroundColor: style.bg, color: style.fg }}>
@@ -1381,7 +1306,7 @@ function MonthTile({
         onBlur={hide}
         onClick={toggle}
         aria-describedby={position ? cardId : undefined}
-        aria-label={`${month.label}: ${month.status ?? (month.has_data ? "No record" : "No Project Track data")}, ${count} ${count === 1 ? "project" : "projects"}`}
+        aria-label={`${month.label}: ${month.status ?? "Not employed"}, ${count} ${count === 1 ? "project" : "projects"}`}
         className={[
           "rv-emp-month__button",
           position ? "rv-emp-month__button--active" : "",
@@ -1422,7 +1347,7 @@ function MonthTile({
  * focusing a month opens its projects and hours.
  */
 function EmployeeAvailability({ detail, capacity }: { detail: EmployeeDetail; capacity: number }) {
-  const { months, totals, windowLabel, totalsStatus, reviewHours, monthsWithRecords } = useEmployeeProfileParts(detail);
+  const { months, totals, windowLabel, totalsStatus, monthsWithAllocations } = useEmployeeProfileParts(detail);
   const scrollRef = useScrollEdges();
   const byMonth = useMemo(() => projectsByMonth(detail.allocations.rows), [detail.allocations.rows]);
   const busiest = months.reduce((best, m) => Math.max(best, byMonth.get(m.month)?.length ?? 0), 0);
@@ -1449,7 +1374,7 @@ function EmployeeAvailability({ detail, capacity }: { detail: EmployeeDetail; ca
       </header>
 
       <dl className="rv-emp-availability__stats">
-        <SummaryStat label="Months with records" value={monthsWithRecords} caption={`of ${months.length} months in the window`} />
+        <SummaryStat label="Months with allocations" value={monthsWithAllocations} caption={`of ${months.length} months in the window`} />
         <SummaryStat
             label="Project allocations"
             value={totals.project_count}
@@ -1465,14 +1390,12 @@ function EmployeeAvailability({ detail, capacity }: { detail: EmployeeDetail; ca
             label="Planned hours"
           value={totals.planned_hours !== null ? hours(totals.planned_hours) : EMPTY}
             unit="h"
-            caption="Verified effort across the window"
+            caption="Recorded effort across the window"
           />
         <SummaryStat
-            label="Hours needing review"
-          value={reviewHours !== null ? hours(reviewHours) : EMPTY}
-            unit="h"
-          tone={reviewHours !== null ? "warning" : undefined}
-          caption={reviewHours !== null ? "Not counted as verified" : "Nothing to review"}
+            label="Fully available months"
+          value={months.filter((m) => m.status === "Fully Available").length}
+          caption="Nothing assigned in these months"
         />
       </dl>
 
@@ -1515,6 +1438,58 @@ function EmployeeAvailability({ detail, capacity }: { detail: EmployeeDetail; ca
         </span>
       </footer>
     </section>
+  );
+}
+
+/* ----------------------------------------------------------------------------- repeated entries */
+/** Shown only when this person has repeated Project Track rows, so someone can check them. */
+function RepeatedEntries({ entries }: { entries: EmployeeDetail["repeated_entries"] }) {
+  if (entries.length === 0) return null;
+  const columns = [
+    { label: "Month" },
+    { label: "Project" },
+    { label: "Proposal", numeric: true },
+    { label: "Sub-project" },
+    { label: "Hours in each row", numeric: true },
+    { label: "Counted h", numeric: true },
+  ];
+  return (
+    <TableCard
+      title="Repeated entries to check"
+      titleId="emp-repeated-heading"
+      count={`${entries.length} ${entries.length === 1 ? "case" : "cases"}`}
+      description={REPEATED_HINT}
+    >
+      <TableScroll label="Repeated Project Track entries" className="max-h-[min(24rem,46dvh)]">
+        <table className={`${tableClass} w-full`}>
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c.label} scope="col" className={`${tableHeadClass} ${c.numeric ? "text-right" : "text-left"}`}>
+                  <span className={tableHeadLabelClass}>{c.label}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((r, i) => (
+              <tr key={`${r.month}|${r.project_id}|${r.proposal_number}|${r.sub_project}|${i}`} className="text-ink-soft">
+                <th scope="row" className="whitespace-nowrap text-left font-normal">
+                  {r.label}
+                </th>
+                <td>{r.project_id ? `${r.project_id} - ${r.project_name}` : r.project_name}</td>
+                <td className="text-right tabular-nums">{r.proposal_number ?? EMPTY}</td>
+                <td>{r.sub_project}</td>
+                <td className="text-right tabular-nums">{r.hours.map((h) => hours(h)).join(" + ")}</td>
+                <td className="text-right">
+                  <TableNumeric strong>{hours(r.total_hours)}</TableNumeric>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </TableCard>
   );
 }
 
@@ -1639,6 +1614,7 @@ export function EmployeePage() {
       </DetailChrome>
       {detail.data && !detail.error && profile && (
         <>
+          <RepeatedEntries entries={detail.data.repeated_entries} />
           <EmployeeSkills skills={detail.data.skills} />
           <EmployeeAvailability detail={detail.data} capacity={meta.data?.capacity_hours ?? 176} />
           <EmployeeWorkPanel detail={detail.data} capacity={meta.data?.capacity_hours} />

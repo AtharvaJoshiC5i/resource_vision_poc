@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { tableFrameClass } from "./tableClasses";
-import { CircleAlert, SearchX, UserRoundX } from "lucide-react";
+import { CircleAlert, Copy, SearchX, UserRoundX } from "lucide-react";
 
 import { TablePagination } from "./TablePagination";
 
@@ -326,6 +326,17 @@ export function HrMatchFlag({ className = "" }: { className?: string }) {
       >
         <UserRoundX aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warning-ink/80" strokeWidth={1.75} />
         <span className="min-w-0 truncate text-[0.6875rem] text-ink-soft">No HR match</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+export function RepeatedFlag({ months, className = "" }: { months: string[]; className?: string }) {
+  return (
+    <Tooltip content={`Repeated Project Track entries to check: ${months.join(", ")}`}>
+      <span className={`inline-flex max-w-full items-center gap-1 text-xs leading-none text-muted ${className}`}>
+        <Copy aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warning-ink/80" strokeWidth={1.75} />
+        <span className="min-w-0 truncate text-[0.6875rem] text-ink-soft">Repeated entries</span>
       </span>
     </Tooltip>
   );

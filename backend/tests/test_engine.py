@@ -95,7 +95,7 @@ def test_explicit_zero_effort_is_fully_available_with_full_capacity():
     s = snap([pt("e1", 202611, 0.0)], [hr("e1")])
     m = em(s, "e1", 202611)
     assert m.status == e.FULLY_AVAILABLE and m.planned == 0.0 and m.remaining == 176.0
-    assert m.verified_hours == 0.0 and m.placeholder_rows == 1 and "zero" in m.status_reason.lower()
+    assert m.placeholder_rows == 1 and "zero" in m.status_reason.lower()
 
 
 def test_zero_rows_on_several_projects_stay_fully_available():
@@ -104,24 +104,25 @@ def test_zero_rows_on_several_projects_stay_fully_available():
     assert m.status == e.FULLY_AVAILABLE and m.remaining == 176.0 and m.project_count == 2
 
 
-def test_zero_with_unresolved_row_is_still_unverified():
+def test_negative_effort_adds_no_hours():
     rows = [pt("e1", 202611, 0.0, project="P1"), pt("e1", 202611, -5.0, project="P2")]
     m = em(snap(rows, [hr("e1")]), "e1", 202611)
-    assert m.status == e.UNVERIFIED and m.planned is None
+    assert (m.status, m.planned, m.remaining) == (e.FULLY_AVAILABLE, 0.0, 176.0)
 
 
-def test_zero_effort_is_distinct_from_no_record():
-    s = snap([pt("e1", 202611, 0.0), pt("e2", 202611, 80.0)], [hr("e1"), hr("e2")])
-    assert em(s, "e1", 202611).status == e.FULLY_AVAILABLE
-    matrix = v.availability_matrix(snap([pt("e1", 202611, 0.0), pt("e2", 202612, 80.0)], [hr("e1"), hr("e2")]),
-                                   v.Filters(months=[202611, 202612]))
-    cells = {r["code"]: {c["month"]: c["state"] for c in r["cells"]} for r in matrix["rows"]}
-    assert cells["e1"][202611] == "status" and cells["e1"][202612] == "none"
+def test_no_record_is_fully_available_in_every_employed_month():
+    s = snap([pt("e2", 202611, 80.0)], [hr("e1"), hr("e2")])
+    months = [s.employee_months[("E1", m)] for m in s.window]
+    assert len(months) == 19
+    assert all((m.status, m.planned, m.remaining, m.named_rows) == (e.FULLY_AVAILABLE, 0.0, 176.0, 0) for m in months)
+    assert months[0].contract_category == e.NO_CONTRACT and months[0].status_reason.startswith("No Project Track record")
 
 
-def test_zero_without_hr_match_stays_unverified_because_capacity_is_unknown():
-    s = snap([pt("x1", 202611, 0.0)], [])
-    assert em(s, "x1", 202611).status == e.UNVERIFIED
+def test_without_hr_match_standard_capacity_is_used():
+    s = snap([pt("x1", 202611, 40.0)], [])
+    nov, dec = em(s, "x1", 202611), em(s, "x1", 202612)
+    assert (nov.capacity, nov.remaining, nov.status) == (176.0, 136.0, e.PARTIALLY_AVAILABLE)
+    assert dec.status == e.FULLY_AVAILABLE and "no HR record" in dec.status_reason
 
 
 def test_allocation_added_later_recalculates_remaining_hours():
@@ -141,37 +142,28 @@ def test_placeholder_next_to_valid_row_is_ignored():
     assert m.status == e.PARTIALLY_AVAILABLE and m.planned == 80.0 and m.placeholder_rows == 1
 
 
-def test_duplicate_group_with_single_positive_row_uses_it():
+def test_zero_rows_beside_a_positive_row_add_nothing():
     rows = [pt("e1", 202611, 0.0, row_id="a"), pt("e1", 202611, 0.0, row_id="b"), pt("e1", 202611, 80.0, row_id="c")]
     m = em(snap(rows, [hr("e1")]), "e1", 202611)
-    assert m.planned == 80.0 and m.unresolved_rows == 0 and m.status == e.PARTIALLY_AVAILABLE
+    assert m.planned == 80.0 and m.status == e.PARTIALLY_AVAILABLE
 
 
-def test_duplicate_group_with_two_positive_rows_is_unresolved():
-    rows = [pt("e1", 202611, 80.0, row_id="a"), pt("e1", 202611, 40.0, row_id="b")]
+def test_repeated_rows_all_count():
+    rows = [pt("e1", 202611, 80.0, row_id="a"), pt("e1", 202611, 40.0, row_id="b"), pt("e1", 202611, 40.0, project="P2")]
     m = em(snap(rows, [hr("e1")]), "e1", 202611)
-    assert m.status == e.UNVERIFIED and m.unresolved_rows == 2
-    assert m.unresolved_hours == 120.0 and m.verified_hours is None and m.planned is None
+    assert (m.planned, m.remaining, m.status) == (160.0, 16.0, e.PARTIALLY_AVAILABLE)
 
 
-def test_unresolved_row_blocks_status_but_verified_hours_are_shown():
-    rows = [pt("e1", 202611, 80.0, project="P1", row_id="a"), pt("e1", 202611, 40.0, project="P1", row_id="b"),
-            pt("e1", 202611, 40.0, project="P2")]
-    m = em(snap(rows, [hr("e1")]), "e1", 202611)
-    assert m.status == e.UNVERIFIED and m.verified_hours == 40.0 and m.planned is None
-
-
-def test_override_row_is_unresolved_and_flag_none_too():
+def test_override_flag_never_changes_the_hours():
     s = snap([pt("e1", 202611, 50.0, override=True), pt("e2", 202611, 50.0, override=None)], [hr("e1"), hr("e2")])
-    assert em(s, "e1", 202611).unresolved_rows == 1 and em(s, "e2", 202611).status == e.UNVERIFIED
+    assert em(s, "e1", 202611).planned == 50.0 and em(s, "e2", 202611).planned == 50.0
 
 
-def test_negative_effort_and_not_first_of_month_are_unresolved():
-    bad_day = pt("e2", 202611, 10.0)
-    bad_day["month_key"] = date(2026, 11, 15)
-    s = snap([pt("e1", 202611, -5.0), bad_day], [hr("e1"), hr("e2")])
-    assert em(s, "e1", 202611).unresolved_rows == 1
-    assert em(s, "e2", 202611).unresolved_rows == 1
+def test_mid_month_dates_count_in_that_month_and_missing_effort_adds_nothing():
+    mid = pt("e2", 202611, 10.0)
+    mid["month_key"] = date(2026, 11, 15)
+    s = snap([pt("e1", 202611, None), mid], [hr("e1"), hr("e2")])
+    assert em(s, "e1", 202611).status == e.FULLY_AVAILABLE and em(s, "e2", 202611).planned == 10.0
 
 
 def test_included_default_is_ignored():
@@ -180,10 +172,8 @@ def test_included_default_is_ignored():
 
 
 # ------------------------------------------------------------------ employees / scope
-def test_missing_hr_match_is_unverified_and_named():
+def test_missing_hr_match_is_named_and_counted():
     s = snap([pt("x1", 202611, 40.0)], [])
-    m = em(s, "x1", 202611)
-    assert m.status == e.UNVERIFIED and m.capacity is None
     assert s.employees["X1"].name == "(Missing HR match)" and not s.employees["X1"].hr_matched
     assert s.data_quality["missing_hr_match_employees"] == 1
 
@@ -211,10 +201,16 @@ def test_joiner_out_of_scope_before_joining_and_full_capacity_in_joining_month()
     assert em(s, "e1", 202702).capacity == 176.0
 
 
-def test_invalid_employment_dates_unverified():
-    s = snap([pt("e1", 202611, 40.0)], [hr("e1", joining=date(2026, 12, 1), exit_date=date(2026, 6, 1))])
-    m = em(s, "e1", 202611)
-    assert m.status == e.UNVERIFIED and m.capacity is None
+def test_exit_before_joining_is_treated_as_an_earlier_spell():
+    s = snap([pt("e1", 202612, 40.0)], [hr("e1", joining=date(2026, 12, 1), exit_date=date(2026, 6, 1))])
+    assert ("E1", 202611) not in s.employee_months  # not joined yet
+    assert em(s, "e1", 202612).remaining == 136.0 and em(s, "e1", 202701).status == e.FULLY_AVAILABLE
+
+
+def test_missing_joining_date_still_respects_the_exit_date():
+    s = snap([], [hr("e1", joining=None, exit_date=date(2026, 11, 30))])
+    assert [m for k, m in s.employee_months] == [202611]
+    assert "dates incomplete" in em(s, "e1", 202611).status_reason
 
 
 def test_duplicate_hr_code_treated_as_unmatched():
@@ -234,7 +230,7 @@ def test_contract_category_precedence_over_all_rows():
 
 def test_rows_outside_window_ignored():
     s = snap([pt("e1", 202610, 80.0), pt("e1", 202806, 80.0)], [hr("e1")])
-    assert s.employee_months == {}
+    assert all(m.planned == 0 and m.status == e.FULLY_AVAILABLE for m in s.employee_months.values())
 
 
 # ------------------------------------------------------------------ availability page
@@ -251,44 +247,44 @@ def availability_fixture():
 
 def test_overview_kpis_are_distinct_counts():
     k = v.availability_overview(availability_fixture(), v.Filters())["kpis"]
-    assert k["employees_with_records"] == 5 and k["total_employees"] == 5 and k["employees_without_records"] == 0
-    assert (k["fully_available"], k["partially_available"], k["fully_committed"],
-            k["over_allocated"], k["unverified"]) == (1, 3, 1, 0, 0)
+    assert k["employees_with_allocations"] == 5 and k["total_employees"] == 5
+    assert (k["fully_available"], k["partially_available"], k["fully_committed"], k["over_allocated"]) == (5, 3, 1, 0)
+    assert "unverified" not in k
 
 
 def test_overview_kpis_count_employee_months_and_add_up():
     """e1 is Partially Available in two months: 1 person but 2 employee-months."""
-    k = v.availability_overview(availability_fixture(), v.Filters())["kpis"]
-    m = k["employee_months"]
-    assert (m["fully_available"], m["partially_available"], m["fully_committed"],
-            m["over_allocated"], m["unverified"]) == (1, 4, 1, 0, 0)
-    assert m["total"] == 6 == sum(val for key, val in m.items() if key != "total")
+    m = v.availability_overview(availability_fixture(), v.Filters())["kpis"]["employee_months"]
+    assert (m["partially_available"], m["fully_committed"], m["over_allocated"]) == (4, 1, 0)
+    assert m["total"] == 5 * 19 == sum(val for key, val in m.items() if key != "total")
+    assert m["fully_available"] == 95 - 5
 
 
 def test_overview_kpis_headcount_includes_employees_without_records():
     s = snap([pt("e1", 202611, 80.0)], [hr("e1"), hr("bench", division="Delivery")])
     k = v.availability_overview(s, v.Filters())["kpis"]
-    assert (k["total_employees"], k["employees_with_records"], k["employees_without_records"]) == (2, 1, 1)
-    assert k["employee_months"]["total"] == 1
+    assert (k["total_employees"], k["employees_with_allocations"]) == (2, 1)
+    assert k["employee_months"]["total"] == 38 and k["employee_months"]["fully_available"] == 37
     narrowed = v.availability_overview(s, v.Filters(divisions={"Delivery"}))["kpis"]
-    assert (narrowed["total_employees"], narrowed["employees_with_records"], narrowed["employees_without_records"]) == (1, 0, 1)
+    assert (narrowed["total_employees"], narrowed["employees_with_allocations"], narrowed["fully_available"]) == (1, 0, 1)
 
 
-def test_overview_by_month_and_blank_months():
+def test_overview_by_month_includes_months_without_any_data():
     months = {m["month"]: m for m in v.availability_overview(availability_fixture(), v.Filters())["months"]}
     nov = months[202611]
-    assert nov["total"] == 4 and nov["statuses"][e.PARTIALLY_AVAILABLE] == 2 and nov["statuses"][e.FULLY_AVAILABLE] == 1
-    assert nov["contracts"][e.PROGRAM_BASED] == 1 and nov["contracts"][e.FTE_BASED] == 3
+    assert nov["total"] == 5 and nov["statuses"][e.PARTIALLY_AVAILABLE] == 2 and nov["statuses"][e.FULLY_AVAILABLE] == 2
+    assert nov["contracts"][e.PROGRAM_BASED] == 1 and nov["contracts"][e.FTE_BASED] == 3 and nov["contract_total"] == 4
     feb = months[202702]
-    assert feb["has_data"] is False and feb["total"] is None and feb["statuses"][e.UNVERIFIED] is None
+    assert feb["has_data"] is False and feb["total"] == 5 and feb["statuses"][e.FULLY_AVAILABLE] == 5
+    assert feb["contract_total"] is None and feb["contracts"][e.FTE_BASED] is None
 
 
 def test_filters_division_month_and_contract():
     s = availability_fixture()
-    assert v.availability_overview(s, v.Filters(divisions={"Ops"}))["kpis"]["employees_with_records"] == 2
-    assert v.availability_overview(s, v.Filters(months=[202612]))["kpis"]["employees_with_records"] == 5
+    assert v.availability_overview(s, v.Filters(divisions={"Ops"}))["kpis"]["employees_with_allocations"] == 2
+    assert v.availability_overview(s, v.Filters(months=[202612]))["kpis"]["employees_with_allocations"] == 5
     prog = v.availability_overview(s, v.Filters(contract_categories={e.PROGRAM_BASED}))
-    assert prog["kpis"]["employees_with_records"] == 1
+    assert prog["kpis"]["employees_with_allocations"] == 1 and prog["kpis"]["employee_months"]["total"] == 1
 
 
 def test_matrix_cell_states():
@@ -299,9 +295,15 @@ def test_matrix_cell_states():
     assert rows["E1"][202611]["letter"] == "P"
     assert rows["E2"][202611]["letter"] == "C"
     assert rows["E3"][202611]["letter"] == "F"
-    assert rows["E5"][202611]["state"] == "none"       # data exists for the month, no record
-    assert rows["E1"][202702]["state"] == "blank"      # no Project Track data for the month at all
+    for month in (202611, 202702):  # no record, with or without Project Track data for the month
+        assert (rows["E5"][month]["letter"], rows["E5"][month]["remaining_hours"]) == ("F", 176.0)
     assert [r["code"] for r in m["rows"]] == sorted(r["code"] for r in m["rows"])
+
+
+def test_matrix_status_filter_finds_people_with_nothing_assigned():
+    s = snap([pt("e1", 202611, 176.0)], [hr("e1"), hr("free")])
+    only = v.availability_matrix(s, v.Filters(months=[202611], statuses={e.FULLY_AVAILABLE}))
+    assert [r["code"] for r in only["rows"]] == ["free"]
 
 
 def test_matrix_pagination_and_search():
@@ -326,10 +328,9 @@ def test_matrix_lists_whole_employee_dimension():
     m = v.availability_matrix(s, v.Filters(months=[202611, 202612]))
     by_code = {r["code"]: r for r in m["rows"]}
     assert set(by_code) == {"e1", "bench"} and m["total"] == 2
-    assert by_code["bench"]["cells"][0]["state"] == "none"       # month has data, employee has no record
-    assert by_code["bench"]["cells"][1]["state"] == "blank"      # month has no data at all
-    # KPIs still count only employees with records
-    assert v.availability_overview(s, v.Filters())["kpis"]["employees_with_records"] == 1
+    assert [c["letter"] for c in by_code["bench"]["cells"]] == ["F", "F"]
+    # KPIs separate people with something assigned
+    assert v.availability_overview(s, v.Filters())["kpis"]["employees_with_allocations"] == 1
     # a dimension filter keeps the bench employee; a fact-side (contract) filter narrows to employees with records
     assert [r["code"] for r in v.availability_matrix(s, v.Filters(divisions={"Delivery"}))["rows"]] == ["bench"]
     narrowed = v.availability_matrix(s, v.Filters(contract_categories={e.FTE_BASED, e.PROGRAM_BASED, e.NOT_SPECIFIED}))
@@ -349,7 +350,8 @@ def test_employee_detail_months_totals_and_allocations():
     nov, dec, jan = d["months"][0], d["months"][1], d["months"][2]
     assert (nov["project_count"], nov["planned_hours"], nov["remaining_hours"]) == (2, 120.0, 56.0)
     assert nov["contract_category"] == e.FTE_BASED and dec["contract_category"] == e.PROGRAM_BASED
-    assert jan["present"] is False and jan["planned_hours"] is None
+    assert (jan["present"], jan["planned_hours"], jan["status"]) == (True, 0.0, e.FULLY_AVAILABLE)
+    assert jan["contract_category"] is None
     assert d["totals"]["planned_hours"] == 200.0 and d["totals"]["project_count"] == 3
     assert d["totals"]["contract_category"] == e.FTE_BASED
     first = d["allocations"]["rows"][0]
@@ -368,15 +370,16 @@ def test_employee_directory_rows_kpis_and_lists():
     s = snap(rows, [hr("over"), hr("busy"), hr("ph"), hr("bench")])
     d = v.employee_directory(s)
     k = d["kpis"]
-    assert (k["total"], k["over_allocated"], k["unverified"], k["partially_available"], k["no_record"]) == (4, 1, 0, 1, 1)
-    assert k["fully_available"] == 1
+    assert (k["total"], k["over_allocated"], k["partially_available"], k["not_employed"]) == (4, 1, 1, 0)
+    assert k["fully_available"] == 2
     by_code = {r["code"]: r for r in d["rows"]}
-    assert by_code["bench"]["status"] is None and by_code["bench"]["utilisation"] is None
+    assert (by_code["bench"]["status"], by_code["bench"]["remaining_hours"]) == (e.FULLY_AVAILABLE, 176.0)
     assert by_code["busy"]["available_from"]["month"] == 202611
     assert round(by_code["over"]["utilisation"], 3) == round(200 / 176, 3)
     assert [i["code"] for i in d["attention"]["items"]] == ["over"]
     assert d["attention"]["items"][0]["reason"] == "24 h over capacity"
-    assert [i["code"] for i in d["freeing"]["items"]] == ["busy"] and d["freeing"]["items"][0]["hours_freed"] == 120.0
+    freed = {i["code"]: i["hours_freed"] for i in d["freeing"]["items"]}
+    assert freed == {"over": 200.0, "busy": 120.0}
 
 
 def test_employee_search():
@@ -454,14 +457,12 @@ def test_demo_snapshot_invariants():
     s = e.build_snapshot(*build_demo(TODAY), TODAY)
     assert s.employee_months
     for m in s.employee_months.values():
-        if m.status == e.UNVERIFIED:
-            assert m.planned is None or m.capacity is None
-        else:
-            assert m.remaining == pytest.approx(m.capacity - m.planned)
-        assert m.raw_hours >= (m.verified_hours or 0.0)
+        assert m.status in e.STATUSES
+        assert m.remaining == pytest.approx(m.capacity - m.planned)
     ov = v.availability_overview(s, v.Filters())
     for month in ov["months"]:
+        assert sum(month["statuses"].values()) == month["total"]
         if month["has_data"]:
-            assert sum(month["statuses"].values()) == month["total"] == sum(month["contracts"].values())
-    assert ov["kpis"]["employees_with_records"] <= len(s.employees)
+            assert sum(month["contracts"].values()) == month["contract_total"] <= month["total"]
+    assert ov["kpis"]["employees_with_allocations"] <= len(s.employees)
     assert not any(k in {"E1038", "E1039", "E1040"} for k, _ in s.employee_months)

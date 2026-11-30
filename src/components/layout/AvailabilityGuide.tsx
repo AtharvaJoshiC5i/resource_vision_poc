@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react";
-import { BookOpen, CircleDashed, X } from "lucide-react";
+import { BookOpen, X } from "lucide-react";
 
 import type { AvailabilityStatus } from "../../api/types";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
@@ -9,9 +9,9 @@ import { STATUS_ORDER } from "../../lib/status";
 
 const STATUS_COPY: Record<AvailabilityStatus, { summary: string; detail: string }> = {
   "Fully Available": {
-    summary: "Zero planned hours recorded this month",
+    summary: "No planned hours this month",
     detail:
-      "Project Track holds an explicit zero (or only zero-effort rows) for an employee with HR capacity, so the full 176 h remains. When hours are allotted later, remaining hours drop accordingly. A month with no record at all is shown as No record, never as available.",
+      "There is no Project Track record for the month, or only zero hours, so the full 176 h remains. As soon as the person is assigned to a project, their planned and remaining hours change.",
   },
   "Partially Available": {
     summary: "Some capacity remains after planned hours",
@@ -20,24 +20,12 @@ const STATUS_COPY: Record<AvailabilityStatus, { summary: string; detail: string 
   },
   "Fully Committed": {
     summary: "No remaining capacity this month",
-    detail: "Verified planned hours equal monthly capacity; remaining hours round to zero.",
+    detail: "Planned hours equal monthly capacity; remaining hours round to zero.",
   },
   "Over-allocated": {
     summary: "Planned hours exceed monthly capacity",
     detail: "Remaining hours are negative after planned effort is applied against the 176 h capacity.",
   },
-  Unverified: {
-    summary: "Hours or capacity cannot be established",
-    detail:
-      "Used when the month has records needing review (invalid effort, conflicting duplicates, manual overrides), or when the employee has no HR match or valid employment dates, so capacity cannot be established. Zero planned hours are Fully Available.",
-  },
-};
-
-const NO_RECORD = {
-  title: "No record",
-  summary: "No Project Track row for this employee in the month",
-  detail:
-    "The month has data in scope, but this person has no allocation row (shown as a short dash in the matrix). Different from a blank month with no Project Track data.",
 };
 
 function GuideStatusCard({
@@ -45,20 +33,13 @@ function GuideStatusCard({
   summary,
   detail,
 }: {
-  status?: AvailabilityStatus;
+  status: AvailabilityStatus;
   summary: string;
   detail: string;
 }) {
   return (
     <article className="rv-frame rounded-xl p-4">
-      {status ? (
-        <StatusBadge status={status} />
-      ) : (
-        <span className="rv-chip h-6 gap-1.5 text-ink-soft">
-          <CircleDashed aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={1.75} />
-          {NO_RECORD.title}
-        </span>
-      )}
+      <StatusBadge status={status} />
       <p className="mt-2.5 text-sm font-medium leading-snug text-ink-soft">{summary}</p>
       <p className="mt-1.5 text-xs leading-relaxed text-muted">{detail}</p>
     </article>
@@ -133,9 +114,6 @@ export function AvailabilityGuidePanel({ open, onClose }: { open: boolean; onClo
                 />
               </li>
             ))}
-            <li>
-              <GuideStatusCard summary={NO_RECORD.summary} detail={NO_RECORD.detail} />
-            </li>
           </ul>
         </div>
 

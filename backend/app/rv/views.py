@@ -16,7 +16,6 @@ LETTER = {
     e.PARTIALLY_AVAILABLE: "P",
     e.FULLY_COMMITTED: "C",
     e.OVER_ALLOCATED: "O",
-    e.UNVERIFIED: "U",
 }
 COVERAGE_MODES = ("All Projects", "With Allocations", "Without Allocations")
 
@@ -34,7 +33,8 @@ class Filters:
     months: list[int] | None = None
     contract_categories: set[str] = field(default_factory=set)
     divisions: set[str] = field(default_factory=set)
-    capabilities: set[str] = field(default_factory=set)
+    capabilities: set[str] = field(default_factory=set)  # primary capability
+    secondary_capabilities: set[str] = field(default_factory=set)
     grades: set[str] = field(default_factory=set)
     locations: set[str] = field(default_factory=set)
     search: str | None = None
@@ -47,9 +47,6 @@ class Filters:
     tenures: set[str] = field(default_factory=set)
     # When set, the availability matrix lists only these employee keys (Employee 360 squad).
     employee_keys: set[str] | None = None
-
-
-NO_RECORD_FILTER = "No record"
 
 
 def selected_months(snap: e.Snapshot, f: Filters) -> list[int]:
@@ -66,6 +63,7 @@ def filters_without_months(f: Filters) -> Filters:
         contract_categories=set(f.contract_categories),
         divisions=set(f.divisions),
         capabilities=set(f.capabilities),
+        secondary_capabilities=set(f.secondary_capabilities),
         grades=set(f.grades),
         locations=set(f.locations),
         search=f.search,
@@ -133,6 +131,10 @@ def _profile_tags(snap: e.Snapshot, emp: e.Employee) -> dict[str, Any]:
     }
 
 
+def repeated_months(snap: e.Snapshot, key: str, months: list[int]) -> list[int]:
+    return [m for m in months if (em := snap.employee_months.get((key, m))) is not None and em.repeated]
+
+
 def _employee_ok(snap: e.Snapshot, emp: e.Employee, f: Filters) -> bool:
     if f.business_verticals and emp.business_vertical not in f.business_verticals:
         return False
@@ -143,6 +145,7 @@ def _employee_ok(snap: e.Snapshot, emp: e.Employee, f: Filters) -> bool:
     return (
         (not f.divisions or emp.division in f.divisions)
         and (not f.capabilities or emp.primary_capability in f.capabilities)
+        and (not f.secondary_capabilities or emp.secondary_capability in f.secondary_capabilities)
         and (not f.grades or emp.grade in f.grades)
         and (not f.locations or emp.location in f.locations)
         and (f.skill_codes is None or skills.normalize_code(emp.code) in f.skill_codes)
@@ -185,6 +188,7 @@ def availability_options(snap: e.Snapshot) -> dict[str, Any]:
         "contract_categories": list(e.CONTRACT_CATEGORIES),
         "divisions": values("division"),
         "capabilities": values("primary_capability"),
+        "secondary_capabilities": values("secondary_capability"),
         "grades": values("grade"),
         "locations": values("location"),
         "business_verticals": values("business_vertical"),
@@ -202,41 +206,41 @@ def availability_overview(snap: e.Snapshot, f: Filters) -> dict[str, Any]:
         status_sets[em.status].add(em.key)
         status_months[em.status] += 1
 
-    with_records = len({em.key for em in ems_kpi})
+    with_allocations = len({em.key for em in ems_kpi if em.named_rows})
     # Headcount comes from the whole employee dimension (like the matrix), narrowed by the same
-    # dimension filters as the status counts so that with records + no record = total.
+    # dimension filters as the status counts.
     total_employees = sum(1 for emp in snap.employees.values() if _employee_ok(snap, emp, kpi_filters))
 
     kpis = {
         "total_employees": total_employees,
-        "employees_with_records": with_records,
-        "employees_without_records": max(total_employees - with_records, 0),
-        # Planned employee-months over the whole window: one employee with a record in a month
-        # counts once, under that month's status. Months without Project Track data add nothing.
+        "employees_with_allocations": with_allocations,
+        # Employee-months over the whole window: one employed person in a month counts once,
+        # under that month's status. Nothing assigned counts as Fully Available.
         "employee_months": {
             "total": len(ems_kpi),
             "fully_available": status_months[e.FULLY_AVAILABLE],
             "partially_available": status_months[e.PARTIALLY_AVAILABLE],
             "fully_committed": status_months[e.FULLY_COMMITTED],
             "over_allocated": status_months[e.OVER_ALLOCATED],
-            "unverified": status_months[e.UNVERIFIED],
         },
         # Distinct people who had the status in at least one month (they overlap across statuses).
         "fully_available": len(status_sets[e.FULLY_AVAILABLE]),
         "partially_available": len(status_sets[e.PARTIALLY_AVAILABLE]),
         "fully_committed": len(status_sets[e.FULLY_COMMITTED]),
         "over_allocated": len(status_sets[e.OVER_ALLOCATED]),
-        "unverified": len(status_sets[e.UNVERIFIED]),
     }
 
     ems = filtered_employee_months(snap, f)
     by_month_status: dict[int, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     by_month_contract: dict[int, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     by_month_all: dict[int, set[str]] = defaultdict(set)
+    by_month_assigned: dict[int, set[str]] = defaultdict(set)
     for em in ems:
         by_month_status[em.month][em.status].add(em.key)
-        by_month_contract[em.month][em.contract_category].add(em.key)
         by_month_all[em.month].add(em.key)
+        if em.named_rows:  # the contract chart counts only people with something assigned
+            by_month_contract[em.month][em.contract_category].add(em.key)
+            by_month_assigned[em.month].add(em.key)
 
     months = []
     for m in selected_months(snap, f):
@@ -246,8 +250,9 @@ def availability_overview(snap: e.Snapshot, f: Filters) -> dict[str, Any]:
                 "month": m,
                 "label": month_label(m),
                 "has_data": has_data,
-                "total": len(by_month_all[m]) if has_data else None,
-                "statuses": {s: (len(by_month_status[m][s]) if has_data else None) for s in e.STATUSES},
+                "total": len(by_month_all[m]),
+                "statuses": {s: len(by_month_status[m][s]) for s in e.STATUSES},
+                "contract_total": len(by_month_assigned[m]) if has_data else None,
                 "contracts": {
                     c: (len(by_month_contract[m][c]) if has_data else None) for c in e.CONTRACT_CATEGORIES
                 },
@@ -270,20 +275,13 @@ def availability_matrix(
         candidates = {k for k, emp in snap.employees.items() if _employee_ok(snap, emp, f)}
     keys = {k for k in candidates if _matches_search(snap.employees[k], f.search)}
     if f.statuses:
-        # Keep employees who have any wanted status (or, for "No record", a missing row in a month that
-        # has Project Track data) in at least one selected month.
-        data_months = [m for m in selected_months(snap, f) if m in snap.months_with_data]
-        want_none = NO_RECORD_FILTER in f.statuses
+        # Keep employees who have any wanted status in at least one selected month.
+        wanted_months = selected_months(snap, f)
 
         def _hit(key: str) -> bool:
-            for m in data_months:
-                em = cell_lookup.get((key, m))
-                if em is None:
-                    if want_none:
-                        return True
-                elif em.status in f.statuses:
-                    return True
-            return False
+            return any(
+                (em := cell_lookup.get((key, m))) is not None and em.status in f.statuses for m in wanted_months
+            )
 
         keys = {k for k in keys if _hit(k)}
     if f.employee_keys:
@@ -302,11 +300,8 @@ def availability_matrix(
     for person in chunk:
         cells = []
         for m in months:
-            if m not in snap.months_with_data:
-                cells.append({"month": m, "state": "blank"})
-                continue
             em = cell_lookup.get((person.key, m))
-            if em is None:
+            if em is None:  # not employed that month
                 cells.append({"month": m, "state": "none"})
             else:
                 cells.append(
@@ -318,7 +313,8 @@ def availability_matrix(
                         "remaining_hours": em.remaining,
                         "planned_hours": em.planned,
                         "reason": em.status_reason,
-                        "contract_category": em.contract_category,
+                        "contract_category": em.contract_category or None,
+                        "repeated": bool(em.repeated),
                     }
                 )
         rows.append(
@@ -329,6 +325,7 @@ def availability_matrix(
                 "hr_match": person.hr_matched,
                 "location": person.location,
                 **_profile_tags(snap, person),
+                "repeated_months": [month_label(m) for m in repeated_months(snap, person.key, months)],
                 "cells": cells,
             }
         )
@@ -368,22 +365,21 @@ def employee_directory(snap: e.Snapshot, month: int | None = None) -> dict[str, 
 
     rows: list[dict[str, Any]] = []
     counts = {status: 0 for status in e.STATUSES}
-    no_record = 0
+    not_employed = 0
     over: list[tuple[float, dict[str, Any]]] = []
-    unverified: list[dict[str, Any]] = []
     freeing: list[tuple[float, int, dict[str, Any]]] = []
 
     for emp in people:
         em = snap.employee_months.get((emp.key, current))
         if em is None:
-            no_record += 1
+            not_employed += 1
         else:
             counts[em.status] += 1
 
         available_from = None
         for m in snap.window:
             later = snap.employee_months.get((emp.key, m))
-            if later is not None and later.remaining is not None and later.remaining > 0:
+            if later is not None and later.remaining > 0:
                 available_from = {"month": m, "label": month_label(m), "remaining_hours": later.remaining}
                 break
 
@@ -416,11 +412,8 @@ def employee_directory(snap: e.Snapshot, month: int | None = None) -> dict[str, 
         if em is None:
             continue
         who = {"key": emp.key, "code": emp.code, "name": emp.name}
-        if em.status == e.OVER_ALLOCATED and em.remaining is not None:
+        if em.status == e.OVER_ALLOCATED:
             over.append((em.remaining, {**who, "status": em.status, "reason": f"{-em.remaining:,.0f} h over capacity"}))
-        elif em.status == e.UNVERIFIED:
-            reason = "No HR match" if not emp.hr_matched else (em.status_reason or "Hours need review")
-            unverified.append({**who, "status": em.status, "reason": reason})
 
         if em.remaining is not None:
             for m in horizon:
@@ -431,7 +424,7 @@ def employee_directory(snap: e.Snapshot, month: int | None = None) -> dict[str, 
                     break
 
     over.sort(key=lambda pair: pair[0])  # most over capacity first
-    attention = [item for _, item in over] + unverified
+    attention = [item for _, item in over]
     freeing.sort(key=lambda t: (-t[0], t[1]))
 
     return {
@@ -440,11 +433,10 @@ def employee_directory(snap: e.Snapshot, month: int | None = None) -> dict[str, 
         "kpis": {
             "total": len(people),
             "over_allocated": counts[e.OVER_ALLOCATED],
-            "unverified": counts[e.UNVERIFIED],
             "fully_committed": counts[e.FULLY_COMMITTED],
             "partially_available": counts[e.PARTIALLY_AVAILABLE],
             "fully_available": counts[e.FULLY_AVAILABLE],
-            "no_record": no_record,
+            "not_employed": not_employed,
         },
         "rows": rows,
         "attention": {"total": len(attention), "items": attention[:DIRECTORY_LIST_SIZE]},
@@ -480,9 +472,8 @@ def employee_detail(snap: e.Snapshot, key: str) -> dict[str, Any] | None:
                 "has_data": m in snap.months_with_data,
                 "present": em is not None,
                 "project_count": em.project_count if em else None,
-                "contract_category": em.contract_category if em else None,
-                "planned_hours": em.verified_hours if em else None,
-                "unresolved_hours": em.unresolved_hours if em else None,
+                "contract_category": (em.contract_category or None) if em else None,
+                "planned_hours": em.planned if em else None,
                 "remaining_hours": em.remaining if em else None,
                 "status": em.status if em else None,
                 "status_reason": em.status_reason if em else None,
@@ -499,13 +490,11 @@ def employee_detail(snap: e.Snapshot, key: str) -> dict[str, Any] | None:
         total_status = statuses[0]
     else:
         total_status = "Multiple values"
-    verified_values = [r["planned_hours"] for r in present if r["planned_hours"] is not None]
-    unresolved_values = [r["unresolved_hours"] for r in present if r["unresolved_hours"] is not None]
+    planned_months = [r["planned_hours"] for r in present]
     totals = {
         "project_count": sum(r["project_count"] for r in present),
-        "contract_category": _combine_categories([r["contract_category"] for r in present]),
-        "planned_hours": sum(verified_values) if verified_values else None,
-        "unresolved_hours": sum(unresolved_values) if unresolved_values else None,
+        "contract_category": _combine_categories([r["contract_category"] for r in present if r["contract_category"]]),
+        "planned_hours": sum(planned_months) if planned_months else None,
         "status": total_status,
     }
 
@@ -537,8 +526,30 @@ def employee_detail(snap: e.Snapshot, key: str) -> dict[str, Any] | None:
         "months": months,
         "totals": totals,
         "allocations": allocations,
+        "repeated_entries": _repeated_rows(snap, key),
         "skills": skills.employee_skills(skills.get_skills_snapshot(), emp.code),
     }
+
+
+def _repeated_rows(snap: e.Snapshot, key: str) -> list[dict[str, Any]]:
+    out = []
+    for month in snap.window:
+        em = snap.employee_months.get((key, month))
+        for entry in em.repeated if em else ():
+            project = snap.projects.get(entry.project_id or "")
+            out.append(
+                {
+                    "month": month,
+                    "label": month_label(month),
+                    "project_id": entry.project_id,
+                    "project_name": project.name if project else e.NOT_AVAILABLE,
+                    "proposal_number": entry.proposal_number,
+                    "sub_project": entry.sub_project,
+                    "hours": list(entry.hours),
+                    "total_hours": entry.total,
+                }
+            )
+    return out
 
 
 def _employee_allocations(snap: e.Snapshot, key: str) -> dict[str, Any]:
@@ -552,11 +563,7 @@ def _employee_allocations(snap: e.Snapshot, key: str) -> dict[str, Any]:
 
     def summarise(items: list[e.PtRow]) -> dict[str, Any]:
         valid = [r.effort for r in items if r.status == e.VALID]
-        unresolved = [r.effort for r in items if r.status == e.UNRESOLVED and r.effort is not None]
-        return {
-            "planned_hours": sum(valid) if valid else None,
-            "unresolved_hours": sum(unresolved) if unresolved else None,
-        }
+        return {"planned_hours": sum(valid) if valid else None}
 
     out = []
     for (month, project_id), items in sorted(grouped.items()):
@@ -586,13 +593,9 @@ def _employee_allocations(snap: e.Snapshot, key: str) -> dict[str, Any]:
             }
         )
     planned = [r["planned_hours"] for r in out if r["planned_hours"] is not None]
-    unresolved = [r["unresolved_hours"] for r in out if r["unresolved_hours"] is not None]
     return {
         "rows": out,
-        "totals": {
-            "planned_hours": sum(planned) if planned else None,
-            "unresolved_hours": sum(unresolved) if unresolved else None,
-        },
+        "totals": {"planned_hours": sum(planned) if planned else None},
     }
 
 
@@ -814,7 +817,7 @@ def project_detail(snap: e.Snapshot, project_id: str, f: Filters) -> dict[str, A
 def account_utilization(snap: e.Snapshot, f: Filters) -> dict[str, Any]:
     """Planned hours per client account over the selected months.
 
-    Only verified (valid) rows add planned hours; an employee counts toward an account when they have
+    Every row with positive hours adds planned hours; an employee counts toward an account when they have
     any allocation row with it in an in-scope month. The employee filters (vertical, tenure, client,
     location, grade, capability, skills, search) narrow which people count. Planned, not actual, hours.
     """

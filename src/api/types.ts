@@ -4,8 +4,7 @@ export type AvailabilityStatus =
   | "Fully Available"
   | "Partially Available"
   | "Fully Committed"
-  | "Over-allocated"
-  | "Unverified";
+  | "Over-allocated";
 
 export type ContractCategory =
   | "FTE-Based"
@@ -24,7 +23,7 @@ export interface Meta {
   window: MonthOption[];
   source: string;
   sources?: DataSourceOptions;
-  data?: { load_summary?: { unresolved_reasons?: Record<string, number>; employees_without_hr_match?: number; employees_unverified_now?: number; sampled?: boolean; sample_rows_per_month?: number | null; months_loaded?: number; months_in_window?: number } };
+  data?: { load_summary?: { employees_without_hr_match?: number; sampled?: boolean; sample_rows_per_month?: number | null; months_loaded?: number; months_in_window?: number } };
   data_quality: Record<string, number>;
 }
 
@@ -46,6 +45,7 @@ export interface AvailabilityOptions {
   contract_categories: ContractCategory[];
   divisions: string[];
   capabilities: string[];
+  secondary_capabilities: string[];
   grades: string[];
   locations: string[];
   business_verticals: string[];
@@ -86,44 +86,44 @@ export interface AvailabilityMonth {
   total: number | null;
   statuses: Record<AvailabilityStatus, number | null>;
   contracts: Record<ContractCategory, number | null>;
+  /** Employees with something assigned; null when Project Track has no data for the month. */
+  contract_total: number | null;
 }
 
 export interface AvailabilityOverview {
   kpis: {
     total_employees: number;
-    employees_with_records: number;
-    employees_without_records: number;
-    /** Planned employee-months over the whole window, by the status of each employee-month. */
+    employees_with_allocations: number;
+    /** Employee-months over the whole window, by the status of each employee-month. */
     employee_months: {
       total: number;
       fully_available: number;
       partially_available: number;
       fully_committed: number;
       over_allocated: number;
-      unverified: number;
     };
     /** Distinct employees who had the status in at least one month. */
     fully_available: number;
     partially_available: number;
     fully_committed: number;
     over_allocated: number;
-    unverified: number;
   };
   months: AvailabilityMonth[];
 }
 
 export type MatrixCell =
-  | { month: number; state: "blank" }
-  | { month: number; state: "none" }
+  | { month: number; state: "none" } // not employed that month
   | {
       month: number;
       state: "status";
       status: AvailabilityStatus;
-      letter: "F" | "P" | "C" | "O" | "U";
+      letter: "F" | "P" | "C" | "O";
       remaining_hours: number | null;
       planned_hours: number | null;
       reason: string;
-      contract_category: ContractCategory;
+      contract_category: ContractCategory | null;
+      /** Repeated Project Track entries this month, to be checked. */
+      repeated: boolean;
     };
 
 export interface AvailabilityMatrix {
@@ -134,6 +134,8 @@ export interface AvailabilityMatrix {
     name: string;
     hr_match: boolean;
     location: string | null;
+    /** Months in view with repeated Project Track entries. */
+    repeated_months: string[];
     cells: MatrixCell[];
   } & ProfileTags)[];
   page: number;
@@ -161,7 +163,7 @@ export interface DirectoryRow {
   tenure: string;
   /** Clients in the selected month. */
   clients: string[];
-  /** Status for the current month; null when the employee has no record that month. */
+  /** Status for the current month; null when the employee is not employed that month. */
   status: AvailabilityStatus | null;
   projects: number | null;
   planned_hours: number | null;
@@ -177,11 +179,10 @@ export interface EmployeeDirectory {
   kpis: {
     total: number;
     over_allocated: number;
-    unverified: number;
     fully_committed: number;
     partially_available: number;
     fully_available: number;
-    no_record: number;
+    not_employed: number;
   };
   rows: DirectoryRow[];
   attention: { total: number; items: { key: string; code: string; name: string; status: AvailabilityStatus; reason: string }[] };
@@ -200,7 +201,6 @@ export interface EmployeeMonthRow {
   project_count: number | null;
   contract_category: ContractCategory | null;
   planned_hours: number | null;
-  unresolved_hours: number | null;
   remaining_hours: number | null;
   status: AvailabilityStatus | null;
   status_reason: string | null;
@@ -209,7 +209,6 @@ export interface EmployeeMonthRow {
 export interface AllocationChild {
   sub_project: string;
   planned_hours: number | null;
-  unresolved_hours: number | null;
 }
 
 export interface AllocationRow {
@@ -222,8 +221,19 @@ export interface AllocationRow {
   start: string | null;
   end: string | null;
   planned_hours: number | null;
-  unresolved_hours: number | null;
   children: AllocationChild[];
+}
+
+/** Copies of one Project Track row in a month: every compared field is the same. */
+export interface RepeatedEntry {
+  month: number;
+  label: string;
+  project_id: string | null;
+  project_name: string;
+  proposal_number: number | null;
+  sub_project: string;
+  hours: number[];
+  total_hours: number;
 }
 
 export interface EmployeeDetail {
@@ -255,13 +265,13 @@ export interface EmployeeDetail {
     project_count: number;
     contract_category: string;
     planned_hours: number | null;
-    unresolved_hours: number | null;
     status: string | null;
   };
   allocations: {
     rows: AllocationRow[];
-    totals: { planned_hours: number | null; unresolved_hours: number | null };
+    totals: { planned_hours: number | null };
   };
+  repeated_entries: RepeatedEntry[];
   skills: EmployeeSkill[] | null;
 }
 

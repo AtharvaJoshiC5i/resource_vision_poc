@@ -28,8 +28,6 @@ from app.dbtez.env import is_configured as dbtez_configured
 from app.dbtez.env import load_config as load_dbtez_config
 from app.rv import engine as e
 from app.rv.demo_data import build_demo
-from app.rv.estimate import enabled as estimate_enabled
-from app.rv.estimate import estimate_unverified
 from app.rv.facts import load_snapshot_from_facts, read_meta
 from app.rv.sql import HR_EMPLOYEES, PROJECT_TRACK_ROWS
 
@@ -147,21 +145,7 @@ def _load_dbtez(today: date) -> tuple[e.Snapshot, dict[str, Any]]:
     result = DbtezDataSource(DbtezClient(config), config).load(today)
     snapshot = e.build_snapshot(result.pt_rows, result.hr_rows, today, capacity_hours())
     summary = result.summary()
-    summary["estimated_employee_months"] = (
-        estimate_unverified(snapshot, capacity_hours()) if estimate_enabled() else 0
-    )
-    in_window = set(snapshot.window)
-    reasons: dict[str, int] = {}
-    for row in snapshot.rows:
-        if row.named and row.status == e.UNRESOLVED and row.month in in_window:
-            key = row.reason or "unresolved"
-            reasons[key] = reasons.get(key, 0) + 1
-    # Counts only: why employee-months are Unverified.
-    summary["unresolved_reasons"] = reasons
     summary["employees_without_hr_match"] = snapshot.data_quality.get("missing_hr_match_employees", 0)
-    summary["employees_unverified_now"] = sum(
-        1 for (_, month), em in snapshot.employee_months.items() if month == snapshot.window[0] and em.status == e.UNVERIFIED
-    )
     return snapshot, summary
 
 

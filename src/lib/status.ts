@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, ShieldQuestionMark, TriangleAlert, UserRoundCheck, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { BriefcaseBusiness, TriangleAlert, UserRoundCheck, UserRoundPlus, type LucideIcon } from "lucide-react";
 
 import type { AvailabilityStatus, ContractCategory } from "../api/types";
 
@@ -11,7 +11,6 @@ export const STATUS_ORDER: AvailabilityStatus[] = [
   "Partially Available",
   "Fully Committed",
   "Over-allocated",
-  "Unverified",
 ];
 
 export const STATUS_ICON: Record<AvailabilityStatus, LucideIcon> = {
@@ -19,7 +18,6 @@ export const STATUS_ICON: Record<AvailabilityStatus, LucideIcon> = {
   "Partially Available": UserRoundPlus,
   "Fully Committed": BriefcaseBusiness,
   "Over-allocated": TriangleAlert,
-  Unverified: ShieldQuestionMark,
 };
 
 /** `chart` is the solid series colour; `bg`/`fg` are the tinted chip surface and its readable text. */
@@ -48,12 +46,6 @@ export const STATUS_STYLE: Record<AvailabilityStatus, { letter: string; bg: stri
     fg: "var(--color-error-ink)",
     chart: "var(--color-error)",
   },
-  Unverified: {
-    letter: "U",
-    bg: "var(--color-warning-soft)",
-    fg: "var(--color-warning-ink)",
-    chart: "var(--color-warning)",
-  },
 };
 
 export const CONTRACT_ORDER: ContractCategory[] = ["FTE-Based", "Program-Based", "Contract Not Specified"];
@@ -75,6 +67,3 @@ export function projectStatusTone(status: string): { bg: string; fg: string } {
   }
   return { bg: "var(--color-canvas)", fg: "var(--color-ink-soft)" };
 }
-
-/** Matrix status-filter token for employees with no Project Track row in a month that has data. */
-export const NO_RECORD_FILTER = "No record";

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime
+from datetime import date, datetime
 
 import openpyxl
 import pytest
@@ -46,15 +46,15 @@ def report_for(s=None, key="e1", **kw):
 def test_report_figures_match_the_engine():
     r = report_for()
     assert r.window[0] == NOV and len(r.months) == e.WINDOW_MONTHS
-    assert r.planned_total == pytest.approx(316)  # Feb has rows to review, so no planned figure
-    assert r.free_total == pytest.approx(76 - 40 + 176)
-    assert r.review_total == pytest.approx(30)
+    assert r.planned_total == pytest.approx(346)  # every recorded hour, including the override row
+    assert r.free_total == pytest.approx(176 * e.WINDOW_MONTHS - 346)
     assert r.next_available.month == NOV
-    assert r.average_utilisation == pytest.approx(316 / (176 * 3))
+    assert r.average_utilisation == pytest.approx(346 / (176 * e.WINDOW_MONTHS))
     assert r.peak.month == DEC and r.count_status(e.OVER_ALLOCATED) == 1
+    assert r.allocated_months == 4 and len(r.records) == e.WINDOW_MONTHS
     assert [p.id for p in r.projects] == ["P1", "P2"]
     assert r.projects[0].planned == pytest.approx(276)
-    assert r.projects[1].review_by_month == {FEB: 30}
+    assert r.projects[1].planned_by_month == {DEC: 40, FEB: 30}
     assert {(d.month, d.project_id, d.sub_project) for d in r.details} >= {(DEC, "P1", "A"), (DEC, "P2", "B")}
     assert r.skills == [{"name": "Python", "level": "Expert"}, {"name": "SQL", "level": "Beginner"}]
 
@@ -68,9 +68,9 @@ def test_next_available_skips_fully_booked_months():
     assert report_for(s).next_available.month == DEC
 
 
-def test_next_available_stops_at_a_month_without_a_record():
+def test_next_available_includes_a_month_without_a_record():
     s = snap([pt("e1", NOV, 176), pt("e2", DEC, 10), pt("e1", JAN, 0)], [hr("e1"), hr("e2")])
-    assert report_for(s).next_available is None  # December is unknown, never assumed free
+    assert report_for(s).next_available.month == DEC  # nothing assigned means free
 
 
 # --------------------------------------------------------------------------- workbook
@@ -84,19 +84,26 @@ def test_workbook_sheets_and_monthly_values():
     assert wb["ChartData"].sheet_state == "hidden"
     ws = wb["Monthly availability"]
     header = next(r for r in range(1, 20) if ws.cell(r, 2).value == "Month")
-    assert [ws.cell(header, c).value for c in range(2, 9)] == ["Month", "Status", "Basis", "Capacity h", "Planned h", "Needs review h", "Free h"]
+    assert [ws.cell(header, c).value for c in range(2, 7)] == ["Month", "Status", "Capacity h", "Planned h", "Free h"]
     nov = header + 1
-    assert ws.cell(nov, 3).value == e.PARTIALLY_AVAILABLE and ws.cell(nov, 6).value == 100 and ws.cell(nov, 8).value == 76
+    assert ws.cell(nov, 3).value == e.PARTIALLY_AVAILABLE and ws.cell(nov, 5).value == 100 and ws.cell(nov, 6).value == 76
     total = header + 1 + e.WINDOW_MONTHS
     assert ws.cell(total, 2).value == "Window total"
-    assert str(ws.cell(total, 6).value).startswith("=SUM(")
+    assert str(ws.cell(total, 5).value).startswith("=SUM(")
+
+
+def test_workbook_never_mentions_the_retired_review_states():
+    wb = load(report_for())
+    text = " ".join(str(c.value) for ws in wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None)
+    for word in ("Unverified", "Needs review", "Estimated"):
+        assert word.lower() not in text.lower()
 
 
 def test_project_matrix_rows_and_totals():
     ws = load(report_for())["Project allocation"]
     ids = [ws.cell(r, 2).value for r in range(1, ws.max_row + 1)]
     assert ids.index("P1") < ids.index("P2")
-    assert "Total planned" in ids and "Hours needing review (not counted above)" in ids
+    assert "Total planned" in ids
 
 
 def test_text_that_looks_like_a_formula_stays_text():
@@ -137,9 +144,10 @@ def test_slide_shows_safe_client_facing_content():
         assert private not in text
 
 
-def test_slide_marks_unverified_months_tentative_or_unconfirmed():
-    s = snap([pt("e1", NOV, 50, override=True)], [hr("e1")])
-    assert "TBC" in slide_text(report_for(s))
+def test_slide_shows_months_before_joining_as_to_be_confirmed():
+    s = snap([], [hr("e1", joining=date(2027, 1, 4))])
+    text = slide_text(report_for(s))
+    assert "TBC" in text and "100%" in text and "Tentative" not in text
 
 
 # --------------------------------------------------------------------------- endpoints
