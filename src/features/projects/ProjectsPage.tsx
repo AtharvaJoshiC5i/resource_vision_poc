@@ -18,6 +18,7 @@ import { useScrollEdges } from "../../hooks/useScrollEdges";
 import { CHART_AXIS, CHART_AXIS_TITLE, CHART_CURSOR, CHART_FONT, CHART_GRID, CHART_TOOLTIP } from "../../lib/chart";
 import { EMPTY, compactMonth, hours, integer, shortDate, text } from "../../lib/format";
 import { projectStatusTone } from "../../lib/status";
+import { useRemPx } from "../../hooks/useRemPx";
 import { PROJECT_TEAM_VIEWPORT, PROJECT_WORK_VIEWPORT, remPx } from "../../lib/viewport";
 import { ProjectsDirectory } from "./ProjectsDirectory";
 
@@ -54,7 +55,7 @@ function ValueLabel({ x, y, width, value }: ValueLabelProps) {
       x={Number(x) + Number(width) / 2}
       y={Number(y) - 6}
       textAnchor="middle"
-      fontSize={11}
+      fontSize="0.6875rem"
       fontWeight={500}
       fill="var(--color-ink-soft)"
       stroke="var(--color-surface)"
@@ -92,12 +93,13 @@ function ProjectTrend({ detail }: { detail: ProjectDetail }) {
   });
   const slot = slotWidth(data.map((d) => d.displayHours));
   const chartMinWidth = Math.max(320, data.length * slot + 80);
+  const px = useRemPx();
 
   return (
     <figure aria-label="Monthly allocation trend" className="m-0 h-full min-h-0 w-max min-w-full">
-      <div className="h-full min-h-0" style={{ width: Math.max(chartMinWidth, 280) }}>
+      <div className="h-full min-h-0" style={{ width: px(chartMinWidth) }}>
         <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 22, right: 8, bottom: 4, left: 4 }} barCategoryGap="20%">
+              <BarChart data={data} margin={{ top: px(22), right: px(8), bottom: px(4), left: px(4) }} barCategoryGap="20%">
                 <CartesianGrid vertical={false} {...CHART_GRID} />
                 <XAxis
                   dataKey="short"
@@ -107,14 +109,14 @@ function ProjectTrend({ detail }: { detail: ProjectDetail }) {
                   axisLine={{ stroke: "var(--color-border)" }}
                   angle={-40}
                   textAnchor="end"
-                  height={52}
-                  label={{ value: "Reporting month", position: "insideBottom", offset: -2, style: { ...CHART_AXIS_TITLE, fontSize: 10 } }}
+                  height={px(52)}
+                  label={{ value: "Reporting month", position: "insideBottom", offset: -2, style: { ...CHART_AXIS_TITLE, fontSize: "0.625rem" } }}
                 />
                 <YAxis
                   tick={CHART_AXIS}
                   axisLine={false}
                   tickLine={false}
-                  width={56}
+                  width={px(56)}
                   allowDecimals={false}
                   label={{
                     value: "Planned hours",
@@ -137,7 +139,7 @@ function ProjectTrend({ detail }: { detail: ProjectDetail }) {
                   contentStyle={CHART_TOOLTIP}
                   labelStyle={{ color: "var(--color-ink)", fontWeight: 500, marginBottom: 4 }}
                 />
-                <Bar dataKey="planned" fill="var(--color-primary)" isAnimationActive={false} maxBarSize={32} radius={[4, 4, 0, 0]}>
+                <Bar dataKey="planned" fill="var(--color-primary)" isAnimationActive={false} maxBarSize={px(32)} radius={[4, 4, 0, 0]}>
                   <LabelList
                     dataKey="displayHours"
                     content={(props) => <ValueLabel {...(props as unknown as ValueLabelProps)} />}

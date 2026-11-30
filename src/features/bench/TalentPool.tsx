@@ -231,7 +231,7 @@ export function TalentPool({
 
   return (
     <section aria-labelledby="talent-pool-heading" className="rv-frame min-w-0 rounded-xl">
-      <header className="flex flex-col gap-2 px-3.5 pt-3 xl:flex-row xl:items-start xl:justify-between">
+      <header className="flex flex-col gap-2 px-3.5 pt-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <h2 id="talent-pool-heading" className="text-sm font-semibold tracking-[-0.011em] text-ink">
             Available (Bench) Talent

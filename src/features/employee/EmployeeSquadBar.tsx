@@ -7,6 +7,7 @@ import type { EmployeeSearchHit } from "../../api/types";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { useApi } from "../../hooks/useApi";
 import { integer } from "../../lib/format";
+import { remPx } from "../../lib/viewport";
 
 const SQUAD_MAX = 50;
 const PANEL_GAP = 6;
@@ -59,7 +60,7 @@ export function EmployeeSquadBar({
     const place = () => {
       const rect = rootRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 24);
+      const width = Math.min(Math.max(rect.width, remPx(320)), window.innerWidth - 24);
       setPlacement({
         left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
         top: rect.bottom + PANEL_GAP,

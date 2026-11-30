@@ -330,7 +330,7 @@ function currentMonthKey() {
 export function AvailabilityMatrixTable({ matrix }: { matrix: AvailabilityMatrix }) {
   const current = currentMonthKey();
   return (
-    <TableScroll className="max-h-[min(600px,72dvh)]" label="Employee allocation matrix">
+    <TableScroll className="max-h-[min(37.5rem,72dvh)]" label="Employee allocation matrix">
       <table className={MATRIX_TABLE_CLASS}>
         <thead>
           <tr>

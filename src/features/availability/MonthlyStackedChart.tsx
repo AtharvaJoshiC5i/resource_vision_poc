@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { useRemPx } from "../../hooks/useRemPx";
 import { CHART_AXIS, CHART_AXIS_TITLE, CHART_CURSOR, CHART_FONT, CHART_GRID } from "../../lib/chart";
 import { compactMonth, integer } from "../../lib/format";
 
@@ -71,6 +72,7 @@ function ChartTooltip({ active, payload, series }: TooltipProps) {
 
 /** Stacked monthly employee counts. Months without data stay empty (blank), never zero. */
 export function MonthlyStackedChart({ title, months, series }: Props) {
+  const px = useRemPx();
   const data = months.map((m) => ({
     ...m,
     short: compactMonth(m.month),
@@ -92,10 +94,10 @@ export function MonthlyStackedChart({ title, months, series }: Props) {
       <div className="overflow-x-auto overscroll-x-contain" aria-hidden="true">
       <div
         className="rv-chart-plot h-60 min-w-(--chart-min) sm:h-64 sm:min-w-0 compact-height:h-52 compact-height:sm:h-60"
-        style={{ "--chart-min": `${Math.max(320, months.length * 36 + 64)}px` } as CSSProperties}
+        style={{ "--chart-min": `${Math.max(320, months.length * 36 + 64) / 16}rem` } as CSSProperties}
       >
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 20, right: 8, bottom: 20, left: 4 }}>
+          <ComposedChart data={data} margin={{ top: px(20), right: px(8), bottom: px(20), left: px(4) }}>
             <CartesianGrid vertical={false} {...CHART_GRID} />
             <XAxis
               dataKey="short"
@@ -105,20 +107,20 @@ export function MonthlyStackedChart({ title, months, series }: Props) {
               interval={0}
               angle={-40}
               textAnchor="end"
-              height={52}
-              label={{ value: "Reporting month", position: "bottom", offset: 4, style: CHART_AXIS_TITLE }}
+              height={px(52)}
+              label={{ value: "Reporting month", position: "bottom", offset: px(4), style: CHART_AXIS_TITLE }}
             />
             <YAxis
               allowDecimals={false}
               tick={CHART_AXIS}
               axisLine={false}
               tickLine={false}
-              width={48}
+              width={px(48)}
               label={{
                 value: "Employees",
                 angle: -90,
                 position: "insideLeft",
-                offset: 12,
+                offset: px(12),
                 style: { ...CHART_AXIS_TITLE, textAnchor: "middle" },
               }}
             />
@@ -132,7 +134,7 @@ export function MonthlyStackedChart({ title, months, series }: Props) {
                 stroke="var(--color-surface)"
                 strokeWidth={1}
                 isAnimationActive={false}
-                maxBarSize={28}
+                maxBarSize={px(28)}
                 radius={0}
               />
             ))}
@@ -140,7 +142,7 @@ export function MonthlyStackedChart({ title, months, series }: Props) {
               <LabelList
                 dataKey="totalLine"
                 position="top"
-                fontSize={11}
+                fontSize="0.6875rem"
                 fontWeight={600}
                 fill="var(--color-ink-soft)"
                 fontFamily={CHART_FONT}

@@ -385,7 +385,7 @@ export function TableSkeleton({
 export function LoadingBlock({ height = 160, label = "Loading data" }: { height?: number; label?: string }) {
   return (
     <div role="status" aria-live="polite" aria-label={label}>
-      <div className="skeleton w-full" style={{ height }} />
+      <div className="skeleton w-full" style={{ height: `${height / 16}rem` }} />
       <span className="sr-only">{label}</span>
     </div>
   );

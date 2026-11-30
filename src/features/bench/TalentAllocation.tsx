@@ -150,7 +150,7 @@ function ShareGrid({
     return <p className="px-1 py-6 text-center text-xs text-muted">No one is on the bench this month</p>;
   }
   return (
-    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
       {items.map((item) => (
         <ShareTile
           key={item.name}
@@ -205,7 +205,7 @@ export function TalentAllocation({
 
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
         <SummaryCard
           label="Total workforce"
           value={summary.total}
@@ -281,7 +281,7 @@ export function TalentAllocation({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 items-start gap-2.5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-2">
         <Panel
           title="Available (Bench) by Business Unit"
           meta={showing}

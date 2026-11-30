@@ -4,6 +4,7 @@ import { Check, Search, X } from "lucide-react";
 
 import { integer } from "../../lib/format";
 import { Tooltip } from "../../components/ui/Tooltip";
+import { remPx } from "../../lib/viewport";
 
 export type ProjectListOption = { id: string; label: string };
 
@@ -146,7 +147,7 @@ export function ProjectSearchCombobox({
     const place = () => {
       const r = rootRef.current?.getBoundingClientRect();
       if (!r) return;
-      const width = Math.min(Math.max(r.width, 420), window.innerWidth - 24);
+      const width = Math.min(Math.max(r.width, remPx(420)), window.innerWidth - 24);
       setRect({ left: Math.max(12, Math.min(r.left, window.innerWidth - width - 12)), top: r.bottom + 6, width });
     };
     place();

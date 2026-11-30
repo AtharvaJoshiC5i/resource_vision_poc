@@ -30,6 +30,7 @@ import { tenureLabel } from "../../lib/tags";
 import { STATUS_ORDER, STATUS_STYLE, projectStatusTone } from "../../lib/status";
 import { DashboardPage, DetailChrome } from "../../components/layout/pageZones";
 import { EmployeeDirectory } from "./EmployeeDirectory";
+import { useRemPx } from "../../hooks/useRemPx";
 import { remPx } from "../../lib/viewport";
 
 function isStatus(value: string | null): value is AvailabilityStatus {
@@ -244,6 +245,7 @@ function TrendChart({
     total: data.reduce((acc, d) => acc + (d[s.key] ?? 0), 0),
   }));
   const plotMinWidth = Math.max(260, months.length * 34 + 56);
+  const px = useRemPx();
 
   return (
     <figure aria-label="Allocation trend by month" className="rv-emp-trend">
@@ -270,13 +272,13 @@ function TrendChart({
       <div className="rv-emp-trend__scroll" aria-hidden={!hasAnyHours}>
         <div
           className={hasAnyHours ? "rv-emp-trend__plot" : "rv-emp-trend__plot rv-emp-trend__plot--empty"}
-          style={hasAnyHours ? ({ "--rv-trend-min": `${plotMinWidth}px` } as CSSProperties) : undefined}
+          style={hasAnyHours ? ({ "--rv-trend-min": `${plotMinWidth / 16}rem` } as CSSProperties) : undefined}
         >
           {!hasAnyHours ? (
             <p>No planned or remaining hours in the reporting window</p>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 12, right: 4, bottom: 4, left: 0 }} barCategoryGap="22%">
+              <BarChart data={data} margin={{ top: px(12), right: px(4), bottom: px(4), left: 0 }} barCategoryGap="22%">
                 <CartesianGrid vertical={false} {...CHART_GRID} />
                 <XAxis
                   dataKey="short"
@@ -285,14 +287,14 @@ function TrendChart({
                   tick={CHART_AXIS}
                   tickLine={false}
                   axisLine={{ stroke: "var(--color-hairline)" }}
-                  height={22}
+                  height={px(22)}
                 />
                 <YAxis
                   allowDecimals={false}
                   tick={CHART_AXIS}
                   axisLine={false}
                   tickLine={false}
-                  width={40}
+                  width={px(40)}
                   tickFormatter={(v: number) => `${v}`}
                 />
                 <Tooltip cursor={CHART_CURSOR} content={<TrendTooltip />} />
@@ -306,7 +308,7 @@ function TrendChart({
                     stroke="var(--color-surface)"
                     strokeWidth={1}
                     isAnimationActive={false}
-                    maxBarSize={22}
+                    maxBarSize={px(22)}
                     radius={i === TREND_SERIES.length - 1 ? [3, 3, 0, 0] : 0}
                   />
                 ))}
