@@ -224,6 +224,16 @@ def test_merged_units_are_counted_together():
     assert (listed.count("TMT 1"), listed.count("TMT 2"), len(listed)) == (3, 2, 5)
 
 
+@pytest.mark.parametrize("stored", [None, "", "--", "\u2014", "Not Recorded", "not recorded"])
+def test_a_missing_practice_is_unassigned(stored):
+    assert one(sample=[sample("E1", practice=stored)])["primary_practice"] == "Unassigned"
+
+
+def test_a_real_practice_beats_placeholders():
+    rows = [sample("E1", practice=practice) for practice in ("--", "Not Recorded", "Practice B")]
+    assert one(sample=rows)["primary_practice"] == "Practice B"
+
+
 def test_no_bench_start_means_unknown_days():
     person = one()
     assert (person["bench_days"], person["bench_since"], person["aging"]) == (None, None, None)

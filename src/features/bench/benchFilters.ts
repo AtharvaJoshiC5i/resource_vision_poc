@@ -108,6 +108,11 @@ export function percent(part: number, whole: number): string {
   return `${value < 10 && value > 0 ? value.toFixed(1) : Math.round(value)}%`;
 }
 
+/** A share as a whole number: .5 and above rounds up, below .5 rounds down. */
+export function wholePercent(part: number, whole: number): string {
+  return `${whole ? Math.round((part * 100) / whole) : 0}%`;
+}
+
 /** Why a bench-days figure is what it is, for the tooltip. */
 export function benchDaysHint(p: BenchPerson): string {
   return p.bench_since

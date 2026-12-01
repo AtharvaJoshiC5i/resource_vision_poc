@@ -31,10 +31,18 @@ SKILL_LEVELS = (
 
 
 # --------------------------------------------------------------------------- values
-def business_unit_name(value: Any) -> str | None:
-    """The unit as shown: known spellings merged, and None for blanks and placeholders such as "--"."""
+def recorded_value(value: Any) -> str | None:
+    """None for blanks and placeholders: text with no letter or digit ("--"), or "Not recorded"."""
     text = clean(value)
-    if not text or not re.search(r"[^\W_]", text):
+    if not text or not re.search(r"[^\W_]", text) or text.casefold() == NOT_RECORDED.casefold():
+        return None
+    return text
+
+
+def business_unit_name(value: Any) -> str | None:
+    """The unit as shown: known spellings merged, and None for blanks and placeholders."""
+    text = recorded_value(value)
+    if not text:
         return None
     for pattern, name in rules.BUSINESS_UNIT_ALIASES:
         if re.fullmatch(pattern, text, re.IGNORECASE):
@@ -338,7 +346,7 @@ def non_billable_employees(tables: BenchTables, now: datetime) -> dict[str, Any]
             or from_sample("location"),
             "total_experience_years": parse_experience(experience),
             "business_unit": most_frequent(business_unit_name(r.get("business_unit")) for r in rows) or UNASSIGNED,
-            "primary_practice": from_sample("practice") or NOT_RECORDED,
+            "primary_practice": most_frequent(recorded_value(r.get("practice")) for r in rows) or UNASSIGNED,
             "bench_days": days,
             "bench_since": start.isoformat() if start else None,
             "aging": aging_bucket(days),

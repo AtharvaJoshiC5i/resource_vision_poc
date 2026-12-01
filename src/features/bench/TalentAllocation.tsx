@@ -5,7 +5,7 @@ import type { BenchEmployees, BenchPerson } from "../../api/types";
 import { quietButtonClass } from "../../components/ui/primitives";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { integer } from "../../lib/format";
-import { countBy, filterPeople, hasFilters, NO_FILTERS, percent, type BenchFilters } from "./benchFilters";
+import { countBy, filterPeople, hasFilters, NO_FILTERS, percent, wholePercent, type BenchFilters } from "./benchFilters";
 
 type Tone = "primary" | "success" | "warning" | "future" | "caution";
 
@@ -124,7 +124,7 @@ function ShareTile({
         <span className="block truncate text-[0.6875rem] font-medium text-ink">{name}</span>
       </Tooltip>
       <span className="mt-0.5 text-sm font-semibold leading-5 tabular-nums text-ink">{integer(count)}</span>
-      <span className="text-[0.6875rem] tabular-nums text-muted">{percent(count, total)} of bench</span>
+      <span className="text-[0.6875rem] tabular-nums text-muted">{wholePercent(count, total)} of bench</span>
       <span className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-canvas" aria-hidden="true">
         <span
           className={`block h-full rounded-full ${selected ? "bg-primary" : "bg-primary/70"}`}
