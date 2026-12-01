@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowRight, Info } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import type { BenchEmployees, BenchPerson } from "../../api/types";
 import { quietButtonClass } from "../../components/ui/primitives";
@@ -31,27 +31,18 @@ function SummaryCard({
   share,
   caption,
   tone,
-  hint,
 }: {
   label: string;
   value: number;
   share: number;
   caption: string;
   tone: Tone;
-  hint?: string;
 }) {
   const style = TONE[tone];
   return (
     <div className="rv-frame flex min-w-0 flex-col rounded-xl px-3.5 py-2.5">
       <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink">
         <span className="min-w-0">{label}</span>
-        {hint ? (
-          <Tooltip content={hint}>
-            <span tabIndex={0} aria-label={`About ${label}`} className="inline-flex shrink-0 text-muted outline-none">
-              <Info aria-hidden="true" className="h-3 w-3" />
-            </span>
-          </Tooltip>
-        ) : null}
       </p>
       <p className={`mt-auto pt-0.5 text-xl font-semibold leading-7 tracking-[-0.019em] tabular-nums ${style.text}`}>
         {integer(value)}
@@ -212,7 +203,6 @@ export function TalentAllocation({
           share={total ? 1 : 0}
           caption="Entire Workforce"
           tone="primary"
-          hint="Distinct employee IDs in the project employee sample."
         />
         <SummaryCard
           label="Billable"
@@ -220,7 +210,6 @@ export function TalentAllocation({
           share={share(overview.billable)}
           caption={ofTotal(overview.billable)}
           tone="success"
-          hint="Marked BILLABLE in the OPS dump."
         />
         <SummaryCard
           label="Non-billable/Bench"
@@ -228,7 +217,6 @@ export function TalentAllocation({
           share={share(people.length)}
           caption={ofTotal(people.length)}
           tone="warning"
-          hint="Marked NB-BENCH in the OPS dump. These are the employees listed in the table."
         />
         <SummaryCard
           label="Leadership / Sales / Support / Data Governance"
@@ -236,7 +224,6 @@ export function TalentAllocation({
           share={share(overview.support)}
           caption={ofTotal(overview.support)}
           tone="future"
-          hint="Matched by an OPS support status, a corporate leadership, sales or support status, or a Data Governance business unit and practice. Billable and non-billable employees are not counted here."
         />
         <SummaryCard
           label="Others (AE, DV)"
@@ -244,7 +231,6 @@ export function TalentAllocation({
           share={share(others)}
           caption={ofTotal(others)}
           tone="caution"
-          hint="Total employees less the other three groups."
         />
       </div>
 
