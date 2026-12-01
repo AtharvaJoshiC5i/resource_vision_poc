@@ -354,46 +354,57 @@ export interface ProjectDetail {
 }
 
 /* ----------------------------------------------------------------------------- bench */
-export type BenchStatusId = "on_hold" | "ready" | "future" | "exclude";
+export interface BenchOverview {
+  as_of: string;
+  total_employees: number;
+  billable: number;
+  non_billable: number;
+  /** Leadership, Sales, Support and Data Governance. */
+  support: number;
+}
+
+export interface BenchBlock {
+  business_unit: string | null;
+  account_lead: string | null;
+  reason: string | null;
+  expires_on: string | null;
+  created_on: string | null;
+}
 
 export interface BenchPerson {
   key: string;
   code: string;
   name: string;
   location: string | null;
+  total_experience_years: number | null;
   business_unit: string;
-  primary_skill: string;
-  grade: string | null;
-  status: "ready" | "future";
-  status_label: string;
+  primary_practice: string;
   bench_days: number | null;
   bench_since: string | null;
-  last_hours_month: string | null;
   aging: string | null;
-  free_from: string | null;
-  hours_this_month: number;
-  skills: EmployeeSkill[];
-  total_experience_years: number | null;
-  sub_status: string | null;
+  /** True Bench, BU Bench or NB-Exclude. */
+  status: string;
+  /** The saved or source value that `status` was mapped from. */
+  recorded_status: string | null;
+  sub_status: string;
   remarks: string | null;
+  /** True when Status or Sub-Status was saved by a manager rather than taken from the source. */
+  status_saved: boolean;
+  skills: EmployeeSkill[];
+  block: BenchBlock | null;
+  block_eligible: boolean;
 }
 
-export interface BenchData {
+export interface BenchEmployees {
   as_of: string;
-  month: number;
-  month_label: string;
-  future_bench_months: number;
-  future_window_label: string | null;
-  history: { available: boolean };
-  summary: {
-    total: number;
-    on_project: number;
-    bench: number;
-    future_bench: number;
-    support: number | null;
-    not_classified: number;
-  };
-  statuses: { id: BenchStatusId; label: string; count: number | null }[];
+  /** Card totals from the same load as `employees`; `non_billable` is the number listed. */
+  overview: BenchOverview;
   aging_buckets: { id: string; label: string }[];
-  people: BenchPerson[];
+  /** The label of the pill that stands for everyone in the table. */
+  total_status: string;
+  /** The statuses that divide that total, in pill order. */
+  statuses: string[];
+  bench_start_column: string | null;
+  warnings: string[];
+  employees: BenchPerson[];
 }

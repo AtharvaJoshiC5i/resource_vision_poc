@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -12,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
 from app.database import DatabaseError
-from app.rv import bench, service, skills, views
+from app.rv import bench, bench_data, service, skills, views
 from app.rv.exports.report import EmployeeReport, build_employee_report
 
 def _short_cache(response: Response) -> None:
@@ -20,6 +21,7 @@ def _short_cache(response: Response) -> None:
     response.headers["Cache-Control"] = "private, max-age=30"
 
 
+logger = logging.getLogger("resource_vision")
 router = APIRouter(prefix="/api/rv", tags=["resource-vision"], dependencies=[Depends(_short_cache)])
 
 
@@ -223,43 +225,6 @@ def employee_slide(key: Annotated[str, Path(max_length=100)]):
     return _file(build_slide(report), PPTX_TYPE, _download_name(report, "profile", "pptx"))
 
 
-@router.get("/bench")
-def bench_overview():
-    return bench.build_bench(_snapshot())
-
-
-@router.get("/bench/export.xlsx")
-def bench_export(
-    status: Annotated[str | None, Query(max_length=20)] = bench.READY,
-    bu: Annotated[list[str] | None, Query()] = None,
-    skill: Annotated[list[str] | None, Query()] = None,
-    age: Annotated[list[str] | None, Query()] = None,
-    loc: Annotated[list[str] | None, Query()] = None,
-    q: Annotated[str | None, Query(max_length=100)] = None,
-):
-    from app.rv.exports.bench_xlsx import build_bench_workbook
-
-    data = bench.build_bench(_snapshot())
-    if status and status not in (bench.READY, bench.FUTURE):
-        raise HTTPException(status_code=422, detail="This status has no data yet.")
-    people = bench.filter_people(
-        data["people"], status=status, business_units=set(bu or []), skills=set(skill or []),
-        aging=set(age or []), locations=set(loc or []), query=q,
-    )
-    labels = {b["id"]: b["label"] for b in data["aging_buckets"]}
-    filters = [f"Status: {bench.STATUS_LABELS.get(status, 'All')}" if status else "Status: all"]
-    for name, values in (("Business unit", bu), ("Primary skill", skill), ("Location", loc)):
-        if values:
-            filters.append(f"{name}: {', '.join(values)}")
-    if age:
-        filters.append("Bench aging: " + ", ".join(labels.get(a, a) for a in age))
-    if q:
-        filters.append(f'Search: "{q}"')
-    generated = datetime.now()
-    content = build_bench_workbook(data, people, filters, generated)
-    return _file(content, XLSX_TYPE, f"Talent-Pool_{generated:%Y-%m-%d}.xlsx")
-
-
 @router.get("/projects/options")
 def project_options():
     return views.project_options(_snapshot())
@@ -278,3 +243,58 @@ def project_detail(project_id: Annotated[str, Path(max_length=100)], f: FilterDe
     if detail is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return detail
+
+
+# --------------------------------------------------------------------------- bench management
+bench_router = APIRouter(prefix="/api/bench-management", tags=["bench-management"], dependencies=[Depends(_short_cache)])
+
+
+def _bench_tables() -> bench_data.BenchTables:
+    try:
+        return bench_data.get_tables(service.data_source(), date.today())
+    except DatabaseError as error:  # details are logged server-side only
+        logger.exception("Bench Management data could not be read")
+        raise HTTPException(status_code=503, detail="Bench data could not be read from the database.") from error
+
+
+@bench_router.get("/workforce-overview")
+def bench_workforce_overview():
+    return bench.workforce_overview(_bench_tables(), date.today())
+
+
+@bench_router.get("/non-billable-employees")
+def bench_non_billable_employees():
+    return bench.non_billable_employees(_bench_tables(), datetime.now())
+
+
+@bench_router.get("/non-billable-employees/export.xlsx")
+def bench_export(
+    bu: Annotated[list[str] | None, Query()] = None,
+    practice: Annotated[list[str] | None, Query()] = None,
+    age: Annotated[list[str] | None, Query()] = None,
+    loc: Annotated[list[str] | None, Query()] = None,
+    st: Annotated[list[str] | None, Query()] = None,
+    sub: Annotated[list[str] | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+):
+    from app.rv.exports.bench_xlsx import build_bench_workbook
+
+    generated = datetime.now()
+    data = bench.non_billable_employees(_bench_tables(), generated)
+    people = bench.filter_employees(
+        data["employees"], business_units=set(bu or []), practices=set(practice or []), aging=set(age or []),
+        locations=set(loc or []), statuses=set(st or []), sub_statuses=set(sub or []), query=q,
+    )
+    labels = {b["id"]: b["label"] for b in data["aging_buckets"]}
+    filters = [
+        f"{name}: {', '.join(values)}"
+        for name, values in (("Business unit", bu), ("Primary practice", practice), ("Location", loc),
+                             ("Status", st), ("Sub-Status", sub))
+        if values
+    ]
+    if age:
+        filters.append("Days on bench: " + ", ".join(labels.get(a, a) for a in age))
+    if q:
+        filters.append(f'Search: "{q}"')
+    content = build_bench_workbook(data, people, filters, generated)
+    return _file(content, XLSX_TYPE, f"Non-billable-employees_{generated:%Y-%m-%d}.xlsx")

@@ -2,37 +2,35 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, FileSpreadsheet, Filter, LoaderCircle, Search, X } from "lucide-react";
 
 import { ApiError, downloadFile } from "../../api/client";
-import type { BenchData, BenchPerson, BenchStatusId } from "../../api/types";
+import type { BenchEmployees, BenchPerson } from "../../api/types";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { buttonClass, quietButtonClass } from "../../components/ui/primitives";
 import { integer } from "../../lib/format";
 import { AnchoredPopover } from "./AnchoredPopover";
-import { benchDaysHint, countBy, filterPeople, personLocation, type BenchFilters } from "./benchFilters";
+import {
+  benchDaysHint,
+  countBy,
+  filterPeople,
+  formatDay,
+  hasFilters,
+  NO_FILTERS,
+  NOT_RECORDED,
+  personLocation,
+  statusStyle,
+  type BenchFilters,
+  type FilterKey,
+} from "./benchFilters";
 
 const PAGE_SIZE = 25;
 const DASH = "—";
-const NEEDS_BENCH_DATA = "Needs the bench dataset. Not available from Project Track or ZingHR yet.";
 
-type SortKey = "code" | "name" | "bench_days" | "location" | "business_unit" | "primary_skill";
-type FilterKey = "bu" | "skill" | "age" | "loc";
-
-const STATUS_DOT: Record<BenchStatusId, string> = {
-  on_hold: "bg-purple-indigo",
-  ready: "bg-primary",
-  future: "bg-warning",
-  exclude: "bg-lavender-medium",
-};
-
-const STATUS_PILL: Record<"ready" | "future", string> = {
-  ready: "bg-primary-soft text-primary",
-  future: "bg-lavender-soft text-purple-indigo",
-};
+type SortKey = "code" | "name" | "bench_days" | "location" | "total_experience_years" | "business_unit" | "primary_practice";
 
 function compare(a: BenchPerson, b: BenchPerson, key: SortKey): number {
-  if (key === "bench_days") return (a.bench_days ?? -1) - (b.bench_days ?? -1);
-  const pick = (p: BenchPerson) => (key === "location" ? personLocation(p) : (p[key] ?? ""));
-  return String(pick(a)).localeCompare(String(pick(b)), undefined, { sensitivity: "base", numeric: true });
+  if (key === "bench_days" || key === "total_experience_years") return (a[key] ?? -1) - (b[key] ?? -1);
+  const pick = (p: BenchPerson) => (key === "location" ? personLocation(p) : p[key]);
+  return pick(a).localeCompare(pick(b), undefined, { sensitivity: "base", numeric: true });
 }
 
 /** Funnel button in a column header: a checklist of the column's values. */
@@ -52,7 +50,7 @@ function ColumnFilter({
     <AnchoredPopover
       label={`Filter ${label}`}
       width={248}
-      triggerClassName={`grid h-5 w-5 shrink-0 place-items-center rounded transition-colors hover:bg-canvas ${
+      triggerClassName={`grid h-4 w-4 shrink-0 place-items-center rounded transition-colors hover:bg-canvas ${
         active ? "text-primary" : "text-muted"
       }`}
       trigger={<Filter aria-hidden="true" className="h-3 w-3" fill={active ? "currentColor" : "none"} />}
@@ -111,7 +109,7 @@ function SortButton({
       type="button"
       onClick={() => onSort(sortKey)}
       aria-label={`Sort by ${label}`}
-      className={`grid h-5 w-5 shrink-0 place-items-center rounded transition-colors hover:bg-canvas ${active ? "text-primary" : "text-muted"}`}
+      className={`grid h-4 w-4 shrink-0 place-items-center rounded transition-colors hover:bg-canvas ${active ? "text-primary" : "text-muted"}`}
     >
       <Icon aria-hidden="true" className="h-3 w-3" />
     </button>
@@ -124,12 +122,12 @@ function SkillsButton({ person }: { person: BenchPerson }) {
       label={`Skills for ${person.name}`}
       width={264}
       align="end"
-      triggerClassName={`${buttonClass} h-6 px-2 text-[0.6875rem]`}
+      triggerClassName={`${buttonClass} h-6 px-1.5! text-[0.65625rem]!`}
       trigger="Skills"
     >
       <div className="border-b border-hairline px-3 py-2.5">
         <p className="truncate text-xs font-medium text-ink">{person.name}</p>
-        <p className="text-xs text-muted">Primary skill: {person.primary_skill}</p>
+        <p className="text-xs text-muted">Primary practice: {person.primary_practice}</p>
       </div>
       {person.skills.length === 0 ? (
         <p className="px-3 py-4 text-xs text-muted">No skills recorded</p>
@@ -147,7 +145,7 @@ function SkillsButton({ person }: { person: BenchPerson }) {
   );
 }
 
-function Unavailable({ reason = NEEDS_BENCH_DATA }: { reason?: string }) {
+function Missing({ reason }: { reason: string }) {
   return (
     <Tooltip content={reason}>
       <span tabIndex={0} className="text-muted outline-none">
@@ -157,65 +155,144 @@ function Unavailable({ reason = NEEDS_BENCH_DATA }: { reason?: string }) {
   );
 }
 
+const PILL = "inline-flex min-h-5 items-center rounded-full px-2 text-[0.65625rem] font-medium whitespace-nowrap";
+
+function StatusPill({ person }: { person: BenchPerson }) {
+  const pill = `${PILL} ${statusStyle(person.status).pill}`;
+  if (person.recorded_status === person.status) return <span className={pill}>{person.status}</span>;
+  const recorded = person.recorded_status ? `Recorded status: ${person.recorded_status}.` : "No status recorded.";
+  return (
+    <Tooltip content={`${recorded} Shown as ${person.status}.`}>
+      <span tabIndex={0} className={`${pill} outline-none`}>
+        {person.status}
+      </span>
+    </Tooltip>
+  );
+}
+
+/** How the people under one status pill split by Sub-Status, smallest count first. */
+function SubStatusCounts({ people }: { people: BenchPerson[] }) {
+  const counts = countBy(people, (p) => (p.sub_status === NOT_RECORDED ? "No Sub-Status" : p.sub_status)).sort(
+    (a, b) => a.count - b.count || a.name.localeCompare(b.name),
+  );
+  return (
+    <span className="block min-w-40 text-left">
+      {counts.length === 0 ? <span className="block">No employees</span> : null}
+      {counts.map(({ name, count }) => (
+        <span key={name} className="flex items-baseline justify-between gap-4">
+          <span>{name}</span>
+          <span className="tabular-nums">{integer(count)}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Block state and eligibility. Blocking itself is not available until sign-in exists. */
+function BlockButton({ person }: { person: BenchPerson }) {
+  const { block } = person;
+  const hint = block
+    ? [
+        "Blocked",
+        block.account_lead ? `Account lead: ${block.account_lead}` : null,
+        block.business_unit ? `Business unit: ${block.business_unit}` : null,
+        block.expires_on ? `Until ${formatDay(block.expires_on)}` : null,
+        block.reason ? `Reason: ${block.reason}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : person.block_eligible
+      ? "Eligible to block. Blocking needs sign-in, which is not set up yet."
+      : "Only True Bench employees with Sub-Status Available can be blocked.";
+  return (
+    <Tooltip content={hint}>
+      <span tabIndex={0} className="inline-flex outline-none">
+        <button type="button" disabled className={`${buttonClass} h-6 px-1.5! text-[0.65625rem]! text-error-ink`}>
+          {block ? "Blocked" : "Block"}
+        </button>
+      </span>
+    </Tooltip>
+  );
+}
+
+const FILTER_NAMES: Record<FilterKey, string> = {
+  bu: "Business unit",
+  practice: "Primary practice",
+  age: "Days on bench",
+  loc: "Location",
+  st: "Status",
+  sub: "Sub-Status",
+};
+
+const PICK: Record<Exclude<FilterKey, "age">, (p: BenchPerson) => string> = {
+  bu: (p) => p.business_unit,
+  practice: (p) => p.primary_practice,
+  loc: personLocation,
+  st: (p) => p.status,
+  sub: (p) => p.sub_status,
+};
+
 export function TalentPool({
   data,
   filters,
   onChange,
 }: {
-  data: BenchData;
+  data: BenchEmployees;
   filters: BenchFilters;
-  onChange: (updates: Partial<Record<"status" | "q" | FilterKey, string[] | string | null>>) => void;
+  onChange: (updates: Partial<Record<FilterKey, string[]> & { q: string | null }>) => void;
 }) {
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "bench_days", dir: "desc" });
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const ofStatus = useMemo(() => data.people.filter((p) => p.status === filters.status), [data.people, filters.status]);
+  const people = data.employees;
   const rows = useMemo(() => {
-    const list = filterPeople(data.people, filters);
+    const list = filterPeople(people, filters);
     const dir = sort.dir === "asc" ? 1 : -1;
-    return [...list].sort((a, b) => compare(a, b, sort.key) * dir || a.name.localeCompare(b.name));
-  }, [data.people, filters, sort]);
+    // In name order the status groups come first, in pill order, whichever way the names run.
+    const group = (p: BenchPerson) => (sort.key === "name" ? data.statuses.indexOf(p.status) : 0);
+    return [...list].sort((a, b) => group(a) - group(b) || compare(a, b, sort.key) * dir || a.name.localeCompare(b.name));
+  }, [people, filters, sort, data.statuses]);
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const visible = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
   const optionsFor = (key: FilterKey) => {
-    const pool = filterPeople(data.people, filters, [key]);
+    const pool = filterPeople(people, filters, [key]);
     if (key === "age") {
       return data.aging_buckets.map((b) => ({ value: b.id, label: b.label, count: pool.filter((p) => p.aging === b.id).length }));
     }
-    const pick = key === "bu" ? (p: BenchPerson) => p.business_unit : key === "skill" ? (p: BenchPerson) => p.primary_skill : personLocation;
-    return countBy(pool, pick).map((c) => ({ value: c.name, label: c.name, count: c.count }));
+    const counted = countBy(pool, PICK[key]).map((c) => ({ value: c.name, label: c.name, count: c.count }));
+    if (key !== "st") return counted;
+    // The three statuses are always offered, in order.
+    return data.statuses.map((s) => ({ value: s, label: s, count: counted.find((c) => c.value === s)?.count ?? 0 }));
   };
+  const statusPool = filterPeople(people, filters, ["st"]);
 
   const set = (updates: Parameters<typeof onChange>[0]) => {
     setPage(1);
     onChange(updates);
   };
   const onSort = (key: SortKey) =>
-    setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "bench_days" ? "desc" : "asc" }));
+    setSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: key === "bench_days" || key === "total_experience_years" ? "desc" : "asc" },
+    );
 
   const ageLabel = (id: string) => data.aging_buckets.find((b) => b.id === id)?.label ?? id;
-  const activeChips = [
-    ...filters.bu.map((v) => ({ key: "bu" as const, value: v, label: `Business unit: ${v}` })),
-    ...filters.skill.map((v) => ({ key: "skill" as const, value: v, label: `Primary skill: ${v}` })),
-    ...filters.loc.map((v) => ({ key: "loc" as const, value: v, label: `Location: ${v}` })),
-    ...filters.age.map((v) => ({ key: "age" as const, value: v, label: `Bench aging: ${ageLabel(v)}` })),
-  ];
+  const activeChips = (Object.keys(FILTER_NAMES) as FilterKey[]).flatMap((key) =>
+    filters[key].map((value) => ({ key, value, label: `${FILTER_NAMES[key]}: ${key === "age" ? ageLabel(value) : value}` })),
+  );
 
   const runExport = async () => {
     setExporting(true);
     setExportError(null);
     try {
-      await downloadFile("/bench/export.xlsx", "Talent-Pool.xlsx", {
-        status: filters.status,
-        bu: filters.bu,
-        skill: filters.skill,
-        age: filters.age,
-        loc: filters.loc,
+      await downloadFile("/bench-management/non-billable-employees/export.xlsx", "Non-billable-employees.xlsx", {
+        ...filters,
         q: filters.q || null,
       });
     } catch (err) {
@@ -225,66 +302,77 @@ export function TalentPool({
     }
   };
 
-  const head = "px-2.5 py-2 text-left text-[0.6875rem] font-semibold whitespace-nowrap text-ink";
-  const headInner = "inline-flex items-center gap-1";
-  const cell = "px-2.5 py-1.5 align-middle text-xs text-ink-soft";
+  const head = "px-1 py-2 text-left align-middle text-[0.65625rem] leading-tight font-semibold text-ink xl:px-1.5";
+  const cell = "px-1 py-1.5 align-middle text-[0.65625rem] text-ink-soft xl:px-1.5 xl:text-[0.6875rem]";
+
+  const column = (label: string, sortKey: SortKey | null = null, filterKey: FilterKey | null = null, edge = "") => (
+    <th scope="col" className={`${head} ${edge}`}>
+      <span className="inline-flex items-center gap-0.5">
+        {label}
+        {filterKey ? (
+          <ColumnFilter
+            label={FILTER_NAMES[filterKey]}
+            options={optionsFor(filterKey)}
+            selected={filters[filterKey]}
+            onChange={(v) => set({ [filterKey]: v })}
+          />
+        ) : null}
+        {sortKey ? <SortButton label={label} sortKey={sortKey} sort={sort} onSort={onSort} /> : null}
+      </span>
+    </th>
+  );
+  const text = (value: string | null) => (value && value !== NOT_RECORDED ? value : <span className="text-muted">{DASH}</span>);
 
   return (
     <section aria-labelledby="talent-pool-heading" className="rv-frame min-w-0 rounded-xl">
-      <header className="flex flex-col gap-2 px-3.5 pt-3 lg:flex-row lg:items-start lg:justify-between">
+      <header className="flex flex-wrap items-start justify-between gap-2 px-3.5 pt-3">
         <div className="min-w-0">
           <h2 id="talent-pool-heading" className="text-sm font-semibold tracking-[-0.011em] text-ink">
-            Available (Bench) Talent
+            Non-billable Employees
           </h2>
-          <p className="mt-0.5 text-xs text-muted">Use the filters below to find and manage bench employees.</p>
+          <p className="mt-0.5 text-xs text-muted">Use the controls in the table header to filter employees</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <div role="group" aria-label="Bench status" className="flex flex-wrap gap-1.5">
-            {data.statuses.map((s) => {
-              const available = s.count !== null;
-              const active = available && filters.status === s.id;
-              const chip = (
+            {[data.total_status, ...data.statuses].map((status) => {
+              // The total pill stands for everyone, so it is selected when no status is.
+              const total = status === data.total_status;
+              const active = total ? filters.st.length === 0 : filters.st.includes(status);
+              const inGroup = total ? statusPool : statusPool.filter((p) => p.status === status);
+              const pill = (
                 <button
+                  key={status}
                   type="button"
                   aria-pressed={active}
-                  disabled={!available}
-                  onClick={() => set({ status: s.id === "ready" ? null : s.id })}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors disabled:cursor-not-allowed ${
-                    active
-                      ? "bg-primary-soft font-medium text-ink ring-1 ring-primary/40"
-                      : available
-                        ? "bg-surface text-ink-soft ring-1 ring-hairline hover:bg-canvas"
-                        : "bg-canvas/60 text-muted ring-1 ring-hairline"
+                  onClick={() => set({ st: total || (active && filters.st.length === 1) ? [] : [status] })}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/30 ${
+                    active ? "bg-primary-soft font-medium text-ink ring-1 ring-primary/40" : "bg-surface text-ink-soft ring-1 ring-hairline hover:bg-canvas"
                   }`}
                 >
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${available ? STATUS_DOT[s.id] : "bg-border"}`} />
-                  {s.label}
-                  <span className={`tabular-nums ${active ? "rounded-full bg-surface/80 px-1.5 text-[0.6875rem] font-semibold" : "text-[0.6875rem]"}`}>
-                    {available ? integer(s.count) : DASH}
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusStyle(status).dot}`} />
+                  {status}
+                  <span className={`text-[0.6875rem] tabular-nums ${active ? "rounded-full bg-surface/80 px-1.5 font-semibold" : ""}`}>
+                    {integer(inGroup.length)}
                   </span>
                 </button>
               );
-              const hint = !available
-                ? NEEDS_BENCH_DATA
-                : s.id === "future"
-                  ? `Hours this month, none in the next ${data.future_bench_months} months${data.future_window_label ? ` (${data.future_window_label})` : ""}.`
-                  : `No hours recorded for ${data.month_label}.`;
+              if (total) return pill;
               return (
-                <Tooltip key={s.id} content={hint}>
-                  {available ? chip : <span tabIndex={0} className="inline-flex outline-none">{chip}</span>}
+                <Tooltip key={status} side="bottom" content={<SubStatusCounts people={inGroup} />}>
+                  {pill}
                 </Tooltip>
               );
             })}
           </div>
           <p className="text-[0.6875rem] whitespace-nowrap text-muted">
-            Showing {integer(rows.length)} of {integer(ofStatus.length)}
+            Showing {integer(rows.length)} of {integer(people.length)}
           </p>
         </div>
       </header>
 
       <div className="mx-3.5 mt-3 border-t border-hairline pt-3">
         <label htmlFor="talent-pool-search" className="text-xs font-medium text-ink">
-          Search by name / Employee ID / skill / designation
+          Search by name / Employee ID / skill
         </label>
         <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
           <div className="relative min-w-0 flex-1">
@@ -294,7 +382,7 @@ export function TalentPool({
               type="search"
               value={filters.q}
               onChange={(event) => set({ q: event.target.value || null })}
-              placeholder='Search by employee name, ID, skill, or designation (e.g., "Data Engineering")'
+              placeholder="Search by employee name, ID or skill"
               className="rv-field h-8 w-full rounded-lg bg-surface pr-8 pl-8 text-xs text-ink placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {filters.q ? (
@@ -327,7 +415,7 @@ export function TalentPool({
             {exportError}
           </p>
         ) : null}
-        {activeChips.length > 0 ? (
+        {hasFilters(filters) ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {activeChips.map((chip) => (
               <span key={`${chip.key}-${chip.value}`} className="inline-flex h-6 items-center gap-1 rounded-full bg-primary-soft pr-1 pl-2 text-[0.6875rem] text-ink">
@@ -342,112 +430,88 @@ export function TalentPool({
                 </button>
               </span>
             ))}
-            <button type="button" className={quietButtonClass} onClick={() => set({ bu: [], skill: [], loc: [], age: [] })}>
-              Clear all
+            <button type="button" className={quietButtonClass} onClick={() => set(NO_FILTERS)}>
+              Clear all filters
             </button>
           </div>
         ) : null}
       </div>
 
       <div className="rv-scroll mt-3 overflow-x-auto">
-        <table className="w-full min-w-[64rem] border-collapse">
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-y border-hairline bg-canvas/50">
-              <th scope="col" className={`${head} pl-3.5`}>
-                <span className={headInner}>Employee ID<SortButton label="Employee ID" sortKey="code" sort={sort} onSort={onSort} /></span>
-              </th>
-              <th scope="col" className={head}>
-                <span className={headInner}>Employee Name<SortButton label="Employee Name" sortKey="name" sort={sort} onSort={onSort} /></span>
-              </th>
-              <th scope="col" className={head}>
-                <span className={headInner}>
-                  Bench Days
-                  <ColumnFilter label="Bench aging" options={optionsFor("age")} selected={filters.age} onChange={(v) => set({ age: v })} />
-                  <SortButton label="Bench Days" sortKey="bench_days" sort={sort} onSort={onSort} />
-                </span>
-              </th>
-              <th scope="col" className={head}>
-                <span className={headInner}>
-                  Location
-                  <ColumnFilter label="Location" options={optionsFor("loc")} selected={filters.loc} onChange={(v) => set({ loc: v })} />
-                  <SortButton label="Location" sortKey="location" sort={sort} onSort={onSort} />
-                </span>
-              </th>
-              <th scope="col" className={head}>Total Exp</th>
-              <th scope="col" className={head}>
-                <span className={headInner}>
-                  Current BU
-                  <ColumnFilter label="Current BU" options={optionsFor("bu")} selected={filters.bu} onChange={(v) => set({ bu: v })} />
-                  <SortButton label="Current BU" sortKey="business_unit" sort={sort} onSort={onSort} />
-                </span>
-              </th>
-              <th scope="col" className={head}>
-                <span className={headInner}>
-                  Primary Skill
-                  <ColumnFilter label="Primary skill" options={optionsFor("skill")} selected={filters.skill} onChange={(v) => set({ skill: v })} />
-                  <SortButton label="Primary Skill" sortKey="primary_skill" sort={sort} onSort={onSort} />
-                </span>
-              </th>
-              <th scope="col" className={head}>Status</th>
-              <th scope="col" className={head}>Sub-Status</th>
-              <th scope="col" className={head}>Remarks</th>
-              <th scope="col" className={`${head} pr-3.5`}>Actions</th>
+              {column("Emp ID", "code", null, "pl-2.5!")}
+              {column("Name", "name")}
+              {column("Bench Days", "bench_days", "age")}
+              {column("Location", "location", "loc")}
+              {column("Total Exp", "total_experience_years")}
+              {column("Current BU", "business_unit", "bu")}
+              {column("Primary Practice", "primary_practice", "practice")}
+              {column("Status", null, "st")}
+              {column("Sub-Status", null, "sub")}
+              {column("Remarks")}
+              {column("Actions", null, null, "pr-2.5!")}
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 ? (
               <tr>
                 <td colSpan={11} className="px-4 py-10 text-center text-xs text-muted">
-                  {ofStatus.length === 0 ? "No one is in this group this month" : "No employees match these filters"}
+                  {people.length === 0 ? "No non-billable employees" : "No employees match these filters"}
                 </td>
               </tr>
             ) : (
               visible.map((p) => (
                 <tr key={p.key} className="border-b border-hairline last:border-b-0 hover:bg-canvas/40">
-                  <td className={`${cell} pl-3.5 tabular-nums text-ink-soft`}>{p.code}</td>
-                  <td className={`${cell} font-medium text-ink`}>{p.name}</td>
+                  <td className={`${cell} pl-2.5! whitespace-nowrap tabular-nums`}>{p.code}</td>
+                  <td className={`${cell} font-medium whitespace-nowrap text-ink`}>{p.name}</td>
                   <td className={`${cell} tabular-nums`}>
-                    <Tooltip content={benchDaysHint(p, data.history.available)}>
-                      <span tabIndex={0} className="outline-none">
-                        {p.bench_days === null ? <span className="text-muted">{DASH}</span> : integer(p.bench_days)}
-                      </span>
-                    </Tooltip>
-                  </td>
-                  <td className={cell}>{p.location || <span className="text-muted">{DASH}</span>}</td>
-                  <td className={`${cell} tabular-nums whitespace-nowrap`}>
-                    {p.total_experience_years === null ? (
-                      <Unavailable reason="No joining date in ZingHR." />
+                    {p.bench_days === null ? (
+                      <Missing reason={benchDaysHint(p)} />
                     ) : (
-                      <Tooltip content="Time since the ZingHR joining date. Experience before joining is not included.">
+                      <Tooltip content={benchDaysHint(p)}>
                         <span tabIndex={0} className="outline-none">
-                          {p.total_experience_years.toFixed(1)} yrs
+                          {integer(p.bench_days)}
                         </span>
                       </Tooltip>
                     )}
                   </td>
-                  <td className={cell}>{p.business_unit}</td>
-                  <td className={cell}>{p.primary_skill}</td>
+                  <td className={cell}>{text(p.location)}</td>
+                  <td className={`${cell} tabular-nums whitespace-nowrap`}>
+                    {p.total_experience_years === null ? (
+                      <Missing reason="No readable total experience in the project sample." />
+                    ) : (
+                      `${p.total_experience_years.toFixed(1)} yrs`
+                    )}
+                  </td>
+                  <td className={cell}>{text(p.business_unit)}</td>
+                  <td className={cell}>{text(p.primary_practice)}</td>
                   <td className={cell}>
-                    <span className={`inline-flex h-5 items-center rounded-md px-1.5 text-[0.6875rem] font-medium whitespace-nowrap ${STATUS_PILL[p.status]}`}>
-                      {p.status_label}
-                    </span>
+                    <StatusPill person={p} />
                   </td>
                   <td className={cell}>
-                    <Unavailable />
+                    {p.sub_status === NOT_RECORDED ? (
+                      text(null)
+                    ) : (
+                      <span className={`${PILL} ${statusStyle(p.status).pill}`}>{p.sub_status}</span>
+                    )}
                   </td>
                   <td className={cell}>
-                    <Unavailable />
-                  </td>
-                  <td className={`${cell} pr-3.5`}>
-                    <div className="flex items-center gap-1.5">
-                      <SkillsButton person={p} />
-                      <Tooltip content="Blocking needs the bench dataset and a sign-in. Not available yet.">
-                        <span tabIndex={0} className="inline-flex outline-none">
-                          <button type="button" disabled className={`${buttonClass} h-6 px-2 text-[0.6875rem] text-error-ink`}>
-                            Block
-                          </button>
+                    {p.remarks ? (
+                      <Tooltip content={p.remarks}>
+                        <span tabIndex={0} className="block max-w-18 truncate outline-none xl:max-w-24">
+                          {p.remarks}
                         </span>
                       </Tooltip>
+                    ) : (
+                      text(null)
+                    )}
+                  </td>
+                  <td className={`${cell} pr-2.5!`}>
+                    <div className="flex items-center gap-1">
+                      <SkillsButton person={p} />
+                      <BlockButton person={p} />
                     </div>
                   </td>
                 </tr>

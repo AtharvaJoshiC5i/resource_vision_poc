@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import DatabaseError, ping_database
+from app.rv.routes import bench_router
 from app.rv.routes import router as resource_vision_router
 
 app = FastAPI(
@@ -44,3 +45,4 @@ def database_status() -> dict[str, object]:
 
 
 app.include_router(resource_vision_router)
+app.include_router(bench_router)

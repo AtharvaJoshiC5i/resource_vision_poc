@@ -13,7 +13,7 @@ from typing import Any
 
 from app.database import fetch_rows
 from app.rv import engine as e
-from app.rv.sql import BENCH_LAST_HOURS, HR_BUSINESS_VERTICAL, PROJECT_CLIENTS
+from app.rv.sql import HR_BUSINESS_VERTICAL, PROJECT_CLIENTS
 
 logger = logging.getLogger("resource_vision")
 
@@ -67,29 +67,6 @@ def _project_clients() -> dict[str, str]:
         if current is None or order < current[0]:
             result[r["project_id"]] = (order, r["client"])
     return {k: v for k, (_, v) in result.items()}
-
-
-def _month_int(value: Any) -> int | None:
-    if value is None:
-        return None
-    return value.year * 100 + value.month
-
-
-def _bench_history(window_start: int):
-    """Hours before the window, for bench aging. None (bench days unknown) if it cannot be read."""
-    from app.database import DatabaseError
-    from app.rv.bench import BenchHistory
-
-    try:
-        last = {
-            r["employee_key"]: _month_int(r["last_month"])
-            for r in fetch_rows(BENCH_LAST_HOURS, (e.month_start(window_start),))
-            if r["last_month"] is not None
-        }
-    except DatabaseError:
-        logger.exception("Bench history could not be read; bench days will show as unknown")
-        return None
-    return BenchHistory(last_hours_month=last)
 
 
 def load_snapshot_from_facts() -> tuple[e.Snapshot, dict[str, Any]]:
@@ -158,5 +135,4 @@ def load_snapshot_from_facts() -> tuple[e.Snapshot, dict[str, Any]]:
         projects=projects,
         data_quality=quality,
     )
-    snapshot.bench_history = _bench_history(window[0]) if window else None
     return snapshot, meta

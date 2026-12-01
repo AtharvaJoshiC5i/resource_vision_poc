@@ -1,34 +1,66 @@
 import { useMemo } from "react";
 
-import type { BenchPerson, BenchStatusId } from "../../api/types";
+import type { BenchEmployees, BenchPerson } from "../../api/types";
 import { useUrlFilters } from "../../hooks/useUrlFilters";
 
 export const NOT_RECORDED = "Not recorded";
 
-/** Filters shared by both tabs, kept in the URL so a selection on Talent Allocation carries into Talent Pool. */
-export interface BenchFilters {
-  status: BenchStatusId;
-  bu: string[];
-  skill: string[];
-  age: string[];
-  loc: string[];
-  q: string;
-}
+export type FilterKey = "bu" | "practice" | "age" | "loc" | "st" | "sub";
+
+/** Filters shared by the summary tiles and the table, kept in the URL. Names match the export's parameters. */
+export type BenchFilters = Record<FilterKey, string[]> & { q: string };
+
+/** Every filter unset, for "Clear all filters". */
+export const NO_FILTERS: Record<FilterKey, string[]> & { q: null } = {
+  bu: [],
+  practice: [],
+  age: [],
+  loc: [],
+  st: [],
+  sub: [],
+  q: null,
+};
 
 export function useBenchFilters() {
   const url = useUrlFilters();
-  const filters = useMemo<BenchFilters>(() => {
-    const status = url.getOne("status");
-    return {
-      status: status === "future" ? "future" : "ready",
+  const filters = useMemo<BenchFilters>(
+    () => ({
       bu: url.getAll("bu"),
-      skill: url.getAll("skill"),
+      practice: url.getAll("practice"),
       age: url.getAll("age"),
       loc: url.getAll("loc"),
+      st: url.getAll("st"),
+      sub: url.getAll("sub"),
       q: url.getOne("q"),
-    };
-  }, [url]);
+    }),
+    [url],
+  );
   return { filters, url };
+}
+
+/** Dot and pill colours for the four statuses. */
+export const STATUS_STYLE: Record<string, { dot: string; pill: string }> = {
+  "NB-Bench": { dot: "bg-purple-indigo", pill: "bg-lavender-soft text-purple-indigo" },
+  "True Bench": { dot: "bg-primary", pill: "bg-primary-soft text-primary" },
+  "BU Bench": { dot: "bg-warning", pill: "bg-warning-soft text-warning-ink" },
+  "NB-Exclude": { dot: "bg-lavender-medium", pill: "bg-canvas text-ink-soft" },
+};
+
+export function statusStyle(status: string): { dot: string; pill: string } {
+  return STATUS_STYLE[status] ?? { dot: "bg-border", pill: "bg-canvas text-ink-soft" };
+}
+
+/** Drops status and day-range values the page no longer offers (an old link would otherwise empty the table). */
+export function offeredFilters(f: BenchFilters, data: BenchEmployees): BenchFilters {
+  return {
+    ...f,
+    st: f.st.filter((value) => data.statuses.includes(value)),
+    age: f.age.filter((value) => data.aging_buckets.some((bucket) => bucket.id === value)),
+  };
+}
+
+export function hasFilters(f: BenchFilters): boolean {
+  return Boolean(f.q) || [f.bu, f.practice, f.age, f.loc, f.st, f.sub].some((values) => values.length > 0);
 }
 
 export function personLocation(p: BenchPerson): string {
@@ -38,26 +70,26 @@ export function personLocation(p: BenchPerson): string {
 function matchesQuery(p: BenchPerson, query: string): boolean {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = [p.name, p.code, p.primary_skill, p.business_unit, p.location, p.grade, ...p.skills.map((s) => s.name)]
+  const haystack = [p.name, p.code, p.business_unit, p.primary_practice, p.location, p.status, p.sub_status, ...p.skills.map((s) => s.name)]
     .filter(Boolean)
     .join(" ")
     .toLocaleLowerCase();
   return words.every((w) => haystack.includes(w));
 }
 
-type FilterKey = "status" | "bu" | "skill" | "age" | "loc" | "q";
-
 /** Same rules as the server export: values within a filter are OR, filters are AND. `skip` leaves filters out. */
 export function filterPeople(people: BenchPerson[], f: BenchFilters, skip: FilterKey[] = []): BenchPerson[] {
-  const use = (key: FilterKey) => !skip.includes(key);
+  const passes = (key: FilterKey, value: string | null) =>
+    skip.includes(key) || f[key].length === 0 || (value !== null && f[key].includes(value));
   return people.filter(
     (p) =>
-      (!use("status") || p.status === f.status) &&
-      (!use("bu") || f.bu.length === 0 || f.bu.includes(p.business_unit)) &&
-      (!use("skill") || f.skill.length === 0 || f.skill.includes(p.primary_skill)) &&
-      (!use("age") || f.age.length === 0 || (p.aging !== null && f.age.includes(p.aging))) &&
-      (!use("loc") || f.loc.length === 0 || f.loc.includes(personLocation(p))) &&
-      (!use("q") || matchesQuery(p, f.q)),
+      passes("bu", p.business_unit) &&
+      passes("practice", p.primary_practice) &&
+      passes("age", p.aging) &&
+      passes("loc", personLocation(p)) &&
+      passes("st", p.status) &&
+      passes("sub", p.sub_status) &&
+      matchesQuery(p, f.q),
   );
 }
 
@@ -77,11 +109,13 @@ export function percent(part: number, whole: number): string {
 }
 
 /** Why a bench-days figure is what it is, for the tooltip. */
-export function benchDaysHint(p: BenchPerson, historyAvailable: boolean): string {
-  if (p.status === "future") return p.free_from ? `Has hours this month. No hours planned from ${p.free_from}.` : "Has hours this month.";
-  if (p.bench_days !== null)
-    return `Estimated: last hours recorded in ${p.last_hours_month}. Counted from the 1st of the next month to today.`;
-  return historyAvailable
-    ? "No hours recorded in Project Track, so there is no month to count from."
-    : "Not known: hours before the reporting window could not be read.";
+export function benchDaysHint(p: BenchPerson): string {
+  return p.bench_since
+    ? `Weekdays since the bench start date, ${formatDay(p.bench_since)}.`
+    : "No bench start date recorded in the project sample.";
+}
+
+/** "2026-03-04" as "04 Mar 2026". */
+export function formatDay(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }

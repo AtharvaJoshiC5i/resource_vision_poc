@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.rv import bench, engine as e, facts, service, skills, views as v
+from app.rv import engine as e, facts, service, skills, views as v
 from app.rv.skills import SkillsSnapshot
 from tests.test_engine import TODAY, hr, pt, snap
 
@@ -63,24 +63,22 @@ def test_every_screen_shows_the_new_hours():
         row = next(r for r in v.employee_directory(s)["rows"] if r["key"] == "E1")
         cell = v.availability_matrix(s, v.Filters(months=[NOV], employee_keys={"E1"}))["rows"][0]["cells"][0]
         kpis = v.availability_overview(s, v.Filters(months=[NOV]))["months"][0]["statuses"]
-        on_bench = [p["key"] for p in bench.build_bench(s, skills_snapshot=SkillsSnapshot())["people"] if p["status"] == "ready"]
         return {
             "detail": (detail["status"], detail["remaining_hours"]),
             "directory": (row["status"], row["remaining_hours"]),
             "matrix": (cell["status"], cell["remaining_hours"]),
             "free_people": kpis[e.FULLY_AVAILABLE],
-            "bench": "E1" in on_bench,
         }
 
     before = read(snap([], PEOPLE))
     after = read(snap([pt("e1", NOV, 176)], PEOPLE))
     assert before == {
         "detail": (e.FULLY_AVAILABLE, 176.0), "directory": (e.FULLY_AVAILABLE, 176.0),
-        "matrix": (e.FULLY_AVAILABLE, 176.0), "free_people": 2, "bench": True,
+        "matrix": (e.FULLY_AVAILABLE, 176.0), "free_people": 2,
     }
     assert after == {
         "detail": (e.FULLY_COMMITTED, 0.0), "directory": (e.FULLY_COMMITTED, 0.0),
-        "matrix": (e.FULLY_COMMITTED, 0.0), "free_people": 1, "bench": False,
+        "matrix": (e.FULLY_COMMITTED, 0.0), "free_people": 1,
     }
 
 

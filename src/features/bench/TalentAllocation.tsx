@@ -1,28 +1,28 @@
-import { useMemo, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ArrowRight, Info } from "lucide-react";
 
-import type { BenchData, BenchPerson } from "../../api/types";
+import type { BenchEmployees, BenchPerson } from "../../api/types";
 import { quietButtonClass } from "../../components/ui/primitives";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { integer } from "../../lib/format";
-import { countBy, filterPeople, percent, type BenchFilters } from "./benchFilters";
+import { countBy, filterPeople, hasFilters, NO_FILTERS, percent, type BenchFilters } from "./benchFilters";
 
-type Tone = "primary" | "success" | "warning" | "future" | "muted";
+type Tone = "primary" | "success" | "warning" | "future" | "caution";
 
 const TONE: Record<Tone, { text: string; bar: string }> = {
   primary: { text: "text-primary", bar: "bg-primary" },
   success: { text: "text-success-ink", bar: "bg-success" },
   warning: { text: "text-warning-ink", bar: "bg-warning" },
   future: { text: "text-purple-indigo", bar: "bg-lavender-medium" },
-  muted: { text: "text-muted", bar: "bg-border" },
+  caution: { text: "text-[color-mix(in_srgb,var(--color-caution)_52%,var(--color-ink))]", bar: "bg-caution" },
 };
 
 /** Aging circles run from fresh (green) to long (red). */
 const AGING_COLOUR: Record<string, string> = {
-  "0-15": "var(--color-success)",
-  "16-30": "var(--color-warning)",
-  "31-60": "color-mix(in srgb, var(--color-warning) 45%, var(--color-error))",
-  "60+": "var(--color-error)",
+  "0-30": "var(--color-success)",
+  "31-60": "var(--color-warning)",
+  "61-90": "color-mix(in srgb, var(--color-warning) 45%, var(--color-error))",
+  "91+": "var(--color-error)",
 };
 
 function SummaryCard({
@@ -34,17 +34,17 @@ function SummaryCard({
   hint,
 }: {
   label: string;
-  value: number | null;
-  share: number | null;
+  value: number;
+  share: number;
   caption: string;
   tone: Tone;
   hint?: string;
 }) {
   const style = TONE[tone];
   return (
-    <div className="rv-frame min-w-0 rounded-xl px-3.5 py-2.5">
+    <div className="rv-frame flex min-w-0 flex-col rounded-xl px-3.5 py-2.5">
       <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink">
-        <span className="truncate">{label}</span>
+        <span className="min-w-0">{label}</span>
         {hint ? (
           <Tooltip content={hint}>
             <span tabIndex={0} aria-label={`About ${label}`} className="inline-flex shrink-0 text-muted outline-none">
@@ -53,11 +53,11 @@ function SummaryCard({
           </Tooltip>
         ) : null}
       </p>
-      <p className={`mt-0.5 text-xl font-semibold leading-7 tracking-[-0.019em] tabular-nums ${style.text}`}>
-        {value === null ? "—" : integer(value)}
+      <p className={`mt-auto pt-0.5 text-xl font-semibold leading-7 tracking-[-0.019em] tabular-nums ${style.text}`}>
+        {integer(value)}
       </p>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
-        <div className={`h-full rounded-full ${style.bar}`} style={{ width: `${Math.min(100, Math.max(0, (share ?? 0) * 100))}%` }} />
+        <div className={`h-full rounded-full ${style.bar}`} style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} />
       </div>
       <p className="mt-1.5 truncate text-[0.6875rem] text-muted">{caption}</p>
     </div>
@@ -147,7 +147,7 @@ function ShareGrid({
   const total = items.reduce((sum, item) => sum + item.count, 0);
   const max = items.reduce((m, item) => Math.max(m, item.count), 0);
   if (items.length === 0) {
-    return <p className="px-1 py-6 text-center text-xs text-muted">No one is on the bench this month</p>;
+    return <p className="px-1 py-6 text-center text-xs text-muted">No non-billable employees</p>;
   }
   return (
     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
@@ -166,7 +166,7 @@ function ShareGrid({
   );
 }
 
-/** Keeps every value of the full bench in a stable order, with counts from the people in view. */
+/** Keeps every value of the full list in a stable order, with counts from the people in view. */
 function stableCounts(all: BenchPerson[], inView: BenchPerson[], pick: (p: BenchPerson) => string) {
   const counts = new Map(countBy(inView, pick).map((c) => [c.name, c.count]));
   return countBy(all, pick).map(({ name }) => ({ name, count: counts.get(name) ?? 0 }));
@@ -178,100 +178,93 @@ export function TalentAllocation({
   onChange,
   onOpenPool,
 }: {
-  data: BenchData;
+  data: BenchEmployees;
   filters: BenchFilters;
-  onChange: (updates: Partial<Record<"bu" | "skill" | "age", string[]>>) => void;
+  onChange: (updates: Partial<typeof NO_FILTERS>) => void;
   onOpenPool: () => void;
 }) {
-  const { summary } = data;
-  const bench = useMemo(() => data.people.filter((p) => p.status === "ready"), [data.people]);
-  const scoped = { ...filters, status: "ready" as const, loc: [], q: "" };
+  const { overview, employees: people } = data;
+  // The tiles respond to each other and to the day ranges, not to the table's own search and columns.
+  const scoped: BenchFilters = { ...filters, loc: [], st: [], sub: [], q: "" };
 
-  const units = stableCounts(bench, filterPeople(bench, scoped, ["bu"]), (p) => p.business_unit);
-  const skills = stableCounts(bench, filterPeople(bench, scoped, ["skill"]), (p) => p.primary_skill);
-  const agingPeople = filterPeople(bench, scoped, ["age"]);
-  const inView = filterPeople(bench, scoped).length;
-  const unknownAge = agingPeople.filter((p) => p.aging === null).length;
-  const selectionCount = filters.bu.length + filters.skill.length + filters.age.length;
+  const units = stableCounts(people, filterPeople(people, scoped, ["bu"]), (p) => p.business_unit);
+  const practices = stableCounts(people, filterPeople(people, scoped, ["practice"]), (p) => p.primary_practice);
+  const agingPeople = filterPeople(people, scoped, ["age"]);
+  const inView = filterPeople(people, filters).length;
 
-  const toggleOne = (key: "bu" | "skill", name: string) =>
+  const toggleOne = (key: "bu" | "practice", name: string) =>
     onChange({ [key]: filters[key].length === 1 && filters[key][0] === name ? [] : [name] });
   const toggleAge = (id: string) =>
     onChange({ age: filters.age.includes(id) ? filters.age.filter((a) => a !== id) : [...filters.age, id] });
 
-  const share = (n: number | null) => (n === null || !summary.total ? null : n / summary.total);
-  const ofWorkforce = (n: number) => `${percent(n, summary.total)} of workforce`;
-  const showing = `Showing ${integer(inView)} of ${integer(summary.bench)}`;
+  const total = overview.total_employees;
+  const others = total - overview.billable - people.length - overview.support;
+  const share = (n: number) => (total ? n / total : 0);
+  const ofTotal = (n: number) => `${percent(n, total)} of workforce`;
+  const showing = `Showing ${integer(filterPeople(people, scoped).length)} of ${integer(people.length)}`;
 
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
         <SummaryCard
-          label="Total workforce"
-          value={summary.total}
-          share={summary.total ? 1 : 0}
-          caption="Across all business units"
+          label="Total employees"
+          value={total}
+          share={total ? 1 : 0}
+          caption="Entire Workforce"
           tone="primary"
-          hint={`Employees on the HR record and employed in ${data.month_label}.`}
+          hint="Distinct employee IDs in the project employee sample."
         />
         <SummaryCard
-          label="On project (Billable)"
-          value={summary.on_project}
-          share={share(summary.on_project)}
-          caption={ofWorkforce(summary.on_project)}
+          label="Billable"
+          value={overview.billable}
+          share={share(overview.billable)}
+          caption={ofTotal(overview.billable)}
           tone="success"
-          hint={`Based on hours planned in Project Track for ${data.month_label}. Billability is not recorded yet.`}
+          hint="Marked BILLABLE in the OPS dump."
         />
         <SummaryCard
-          label="Available (Bench)"
-          value={summary.bench}
-          share={share(summary.bench)}
-          caption={ofWorkforce(summary.bench)}
+          label="Non-billable/Bench"
+          value={people.length}
+          share={share(people.length)}
+          caption={ofTotal(people.length)}
           tone="warning"
-          hint={`No hours recorded for ${data.month_label}, or only zero-hour rows. Leaves the bench as soon as hours are added.`}
+          hint="Marked NB-BENCH in the OPS dump. These are the employees listed in the table."
         />
         <SummaryCard
-          label="In transition (Future Bench)"
-          value={summary.future_bench}
-          share={share(summary.future_bench)}
-          caption={ofWorkforce(summary.future_bench)}
+          label="Leadership / Sales / Support / Data Governance"
+          value={overview.support}
+          share={share(overview.support)}
+          caption={ofTotal(overview.support)}
           tone="future"
-          hint={`Has hours in ${data.month_label} but none in the next ${data.future_bench_months} months${
-            data.future_window_label ? ` (${data.future_window_label})` : ""
-          }.`}
+          hint="Matched by an OPS support status, a corporate leadership, sales or support status, or a Data Governance business unit and practice. Billable and non-billable employees are not counted here."
         />
         <SummaryCard
-          label="Support & Enablement"
-          value={summary.support}
-          share={null}
-          caption="Awaiting bench data"
-          tone="muted"
-          hint="Needs the bench dataset. Not derived from Project Track or ZingHR."
+          label="Others (AE, DV)"
+          value={others}
+          share={share(others)}
+          caption={ofTotal(others)}
+          tone="caution"
+          hint="Total employees less the other three groups."
         />
       </div>
 
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[0.6875rem] text-muted">
-        <span>
-          Derived from Project Track hours and ZingHR for {data.month_label}. Future bench looks {data.future_bench_months}{" "}
-          {data.future_bench_months === 1 ? "month" : "months"} ahead.
-        </span>
-        {summary.not_classified > 0 ? (
-          <span>
-            {integer(summary.not_classified)} {summary.not_classified === 1 ? "person has" : "people have"} hours this month
-            but no valid HR record, so {summary.not_classified === 1 ? "is" : "are"} not counted.
-          </span>
-        ) : null}
-      </p>
+      {data.warnings.length > 0 ? (
+        <ul className="space-y-0.5 px-1 text-[0.6875rem] text-warning-ink">
+          {data.warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
 
-      {selectionCount > 0 ? (
+      {hasFilters(filters) ? (
         <div className="rv-frame flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-1.5">
           <p className="text-xs text-ink-soft">
-            <span className="font-semibold tabular-nums text-ink">{integer(inView)}</span> bench{" "}
-            {inView === 1 ? "employee matches" : "employees match"} your selection
+            <span className="font-semibold tabular-nums text-ink">{integer(inView)}</span> non-billable{" "}
+            {inView === 1 ? "employee matches" : "employees match"} your filters
           </p>
           <div className="flex items-center gap-1">
-            <button type="button" className={quietButtonClass} onClick={() => onChange({ bu: [], skill: [], age: [] })}>
-              Clear selection
+            <button type="button" className={quietButtonClass} onClick={() => onChange(NO_FILTERS)}>
+              Clear all filters
             </button>
             <button type="button" className={quietButtonClass} onClick={onOpenPool}>
               Show in table
@@ -282,35 +275,20 @@ export function TalentAllocation({
       ) : null}
 
       <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-2">
-        <Panel
-          title="Available (Bench) by Business Unit"
-          meta={showing}
-          footer="Click a unit to view details. Click again to clear the selection."
-        >
+        <Panel title="Non-billable by Business Unit" meta={showing} footer="Click a unit to filter the table. Click again to clear.">
           <ShareGrid items={units} selected={filters.bu} onToggle={(name) => toggleOne("bu", name)} />
         </Panel>
 
         <div className="grid min-w-0 gap-2.5">
-          <Panel
-            title="Available (Bench) by Primary Skill"
-            meta={showing}
-            footer="Click a skill to filter the table. Click again to clear. Primary skill is the ZingHR primary practice."
-          >
-            <ShareGrid items={skills} selected={filters.skill} onToggle={(name) => toggleOne("skill", name)} />
+          <Panel title="Non-billable by Primary Practice" meta={showing} footer="Click a practice to filter the table. Click again to clear.">
+            <ShareGrid items={practices} selected={filters.practice} onToggle={(name) => toggleOne("practice", name)} />
           </Panel>
 
           <Panel
-            title="Bench Aging"
-            meta="Select one or more ranges to filter the workforce"
-            footer={
-              data.history.available
-                ? `Estimated from monthly hours: counted from the month after the last hours, to today.${
-                    unknownAge ? ` ${unknownAge} with no recorded hours not included.` : ""
-                  }`
-                : "Bench days are not known: hours before the reporting window could not be read."
-            }
+            title="Days on Bench"
+            meta="Select one or more ranges to filter the table"
           >
-            <div role="group" aria-label="Bench aging ranges" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div role="group" aria-label="Days on bench ranges" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {data.aging_buckets.map((bucket) => {
                 const count = agingPeople.filter((p) => p.aging === bucket.id).length;
                 const selected = filters.age.includes(bucket.id);

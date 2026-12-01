@@ -13,6 +13,11 @@ export class ApiError extends Error {
 
 const API_BASE = (import.meta.env.VITE_RESOURCE_VISION_API_URL ?? "/api/rv").replace(/\/$/, "");
 
+/** Bench Management lives beside the dashboard API (/api/bench-management), not under /api/rv. */
+function apiUrl(path: string): string {
+  return path.startsWith("/bench-management/") ? `${API_BASE.replace(/\/rv$/, "")}${path}` : `${API_BASE}${path}`;
+}
+
 /**
  * Responses are cached by the browser for 30s. Switching the data source changes this stamp, which is
  * sent with every request, so data from the previous source is never reused.
@@ -52,7 +57,7 @@ export function buildQuery(params: QueryParams): string {
 export async function getJson<T>(path: string, params: QueryParams = {}, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}${buildQuery({ ...params, _v: readEpoch() })}`, {
+    response = await fetch(`${apiUrl(path)}${buildQuery({ ...params, _v: readEpoch() })}`, {
       headers: { Accept: "application/json" },
       signal,
     });
@@ -93,7 +98,7 @@ function attachmentName(header: string | null, fallback: string): string {
 export async function downloadFile(path: string, fallbackName: string, params: QueryParams = {}): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}${buildQuery({ ...params, _v: readEpoch() })}`);
+    response = await fetch(`${apiUrl(path)}${buildQuery({ ...params, _v: readEpoch() })}`);
   } catch {
     throw new ApiError("The server could not be reached. Check that the API is running.", 0);
   }
