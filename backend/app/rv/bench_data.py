@@ -34,9 +34,11 @@ class BenchTables:
 
 
 def fetch_rows(query: str, parameters: tuple[Any, ...] | None = None) -> Rows:
-    from app.database import fetch_rows as run  # imported lazily: pyodbc is only needed for a real load
+    """The only way bench code reaches the database: guarded to a single SELECT, run on a read-only connection."""
+    from app.database import fetch_read_only  # imported lazily: pyodbc is only needed for a real load
+    from app.rv.read_only import assert_read_only
 
-    return run(query, parameters)
+    return fetch_read_only(assert_read_only(query), parameters)
 
 
 def _plain(name: str) -> str:
@@ -67,25 +69,26 @@ def _bracket(column: str | None) -> str:
 
 
 def load_from_database() -> BenchTables:
-    found = fetch_rows(sql.TABLE_COLUMNS, (sql.SCHEMA, sql.SAMPLE_TABLE))
+    found = fetch_rows(sql.TABLE_COLUMNS, (sql.schema(), sql.SAMPLE_TABLE))
     names = [str(r["column_name"]) for r in found]
     columns = {
         "employee_status": _pick(names, rules.STATUS_COLUMNS),
         "bench_start": _pick_bench_start(names),
         "location": _pick(names, rules.LOCATION_COLUMNS),
     }
-    query = sql.PROJECT_SAMPLE.format(
+    query = sql.render(
+        sql.PROJECT_SAMPLE,
         status=_bracket(columns["employee_status"]),
         bench_start=_bracket(columns["bench_start"]),
         location=_bracket(columns["location"]),
     )
     return BenchTables(
         sample=fetch_rows(query),
-        ops=fetch_rows(sql.OPS_DUMP),
-        skills=fetch_rows(sql.SKILLS),
-        management=fetch_rows(sql.MANAGEMENT),
-        directory=fetch_rows(sql.DIRECTORY),
-        blocks=fetch_rows(sql.UNRELEASED_BLOCKS),
+        ops=fetch_rows(sql.render(sql.OPS_DUMP)),
+        skills=fetch_rows(sql.render(sql.SKILLS)),
+        management=fetch_rows(sql.render(sql.MANAGEMENT)),
+        directory=fetch_rows(sql.render(sql.DIRECTORY)),
+        blocks=fetch_rows(sql.render(sql.UNRELEASED_BLOCKS)),
         columns=columns,
         date_like_columns=[n for n in names if "bench" in _plain(n) or "date" in _plain(n)],
     )

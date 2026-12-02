@@ -139,3 +139,38 @@ def fetch_rows(
             raise DatabaseError(f"Query failed: {error}") from error
 
         return [_row_to_dict(cursor, row) for row in cursor.fetchall()]
+
+
+def fetch_read_only(
+    query: str,
+    parameters: tuple[Any, ...] | None = None,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    """Run one already-validated SELECT on a connection that is read-only by intent and never commits.
+
+    ApplicationIntent=ReadOnly asks SQL Server to route to a read-only replica where one exists,
+    autocommit is off and the transaction is always rolled back, so nothing sent here can persist.
+    """
+    active_settings = settings or get_settings()
+    try:
+        connection_string = active_settings.build_connection_string()
+    except ValueError as error:
+        raise DatabaseError(str(error)) from error
+
+    try:
+        connection = pyodbc.connect(connection_string + ";ApplicationIntent=ReadOnly", timeout=30, autocommit=False)
+    except pyodbc.Error as error:
+        raise DatabaseError(f"Could not connect to Azure SQL: {error}") from error
+
+    try:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(query, parameters) if parameters else cursor.execute(query)
+            return [_row_to_dict(cursor, row) for row in cursor.fetchall()]
+        except pyodbc.Error as error:
+            raise DatabaseError(f"Query failed: {error}") from error
+    finally:
+        try:
+            connection.rollback()
+        finally:
+            connection.close()

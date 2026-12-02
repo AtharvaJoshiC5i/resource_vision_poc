@@ -555,44 +555,84 @@ button.rv-kpi-card:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-canvas) 42%, var(--color-surface));
 }
 
-/* Primary pills stay on one wrapped row; the additional-filters panel always starts a new row. */
-.rv-filter-bar__primary .rv-more-filters-panel {
-  flex: 1 1 100%;
+/* Filters laid out as a grid: every filter visible at once, title and Clear all in a left column. */
+.rv-filter-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem 0.75rem;
+}
+
+.rv-filter-layout__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rv-filter-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem 0.5rem;
+}
+
+@media (min-width: 40rem) {
+  .rv-filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .rv-filter-layout {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .rv-filter-layout__head {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.125rem;
+  }
+
+  .rv-filter-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 80rem) {
+  .rv-filter-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.rv-filter-grid > .relative {
   width: 100%;
+}
+
+.rv-filter-grid .relative.inline-flex > span {
+  width: 100%;
+  max-width: none;
+}
+
+.rv-filter-grid .relative.inline-flex > span > button:first-child {
+  flex: 1 1 auto;
+}
+
+.rv-filter-grid .relative.inline-flex > span > button:first-child > svg:last-child {
+  margin-left: auto;
+}
+
+.rv-filter-grid .relative.inline-flex > span > button:first-child > span:only-of-type {
   min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rv-more-filters-panel {
-  border-radius: 0.5rem;
-  padding: 0.375rem 0.5rem;
-  background: color-mix(in srgb, var(--color-surface) 88%, var(--color-canvas));
-  box-shadow: inset 0 0 0 1px var(--color-hairline);
-}
-
-.rv-more-filters-panel__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem 0.5rem;
-}
-
-.rv-more-filters-panel__label {
-  flex-shrink: 0;
-  padding-right: 0.5rem;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  color: var(--color-muted);
-  border-right: 1px solid var(--color-hairline);
-}
-
-.rv-more-filters-panel__chips {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 12rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem 0.5rem;
+.rv-filter-grid > .rv-filter-skill-group {
+  display: contents;
 }
 
 .rv-filter-skill-group {

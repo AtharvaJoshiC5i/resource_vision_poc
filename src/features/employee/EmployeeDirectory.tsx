@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import type { AvailabilityMatrix, AvailabilityOptions, AvailabilityOverview, SkillOptions } from "../../api/types";
-import { DashboardBody, DashboardControlDeck, FilterSearch, MoreFilters } from "../../components/layout/pageZones";
+import { DashboardBody, DashboardControlDeck, FilterSearch } from "../../components/layout/pageZones";
 import { MultiSelect } from "../../components/ui/MultiSelect";
 import { OrgKpiStrip } from "../../components/ui/OrgKpiStrip";
 import { SkillsFilter } from "../../components/ui/SkillsFilter";
@@ -28,7 +28,6 @@ export function EmployeeDirectory({
   const url = useUrlFilters();
   const options = useApi<AvailabilityOptions>("/availability/options");
   const skillOptions = useApi<SkillOptions>("/skills/options");
-  const months = url.getAll("months");
   // Old links may still carry a retired status; ignore anything that is not a current one.
   const statuses = url.getAll("status").filter((s) => (STATUS_ORDER as string[]).includes(s));
   const capabilities = url.getAll("cap");
@@ -44,7 +43,7 @@ export function EmployeeDirectory({
   const squad = url.getAll("squad");
 
   const filterKey = JSON.stringify([
-    months, statuses, capabilities, secondaryCapabilities, grades, locations, query, skillNames, skillLevels, verticals, clients, tenures,
+    statuses, capabilities, secondaryCapabilities, grades, locations, query, skillNames, skillLevels, verticals, clients, tenures,
     squad,
   ]);
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
@@ -54,7 +53,6 @@ export function EmployeeDirectory({
   // only narrow the matrix.
   const scopeParams = useMemo(
     () => ({
-      months,
       capability: capabilities,
       secondary_capability: secondaryCapabilities,
       grade: grades,
@@ -81,8 +79,7 @@ export function EmployeeDirectory({
   const overview = useApi<AvailabilityOverview>("/availability/overview", scopeParams);
   const matrix = useApi<AvailabilityMatrix>("/availability/matrix", { ...matrixParams, page, page_size: PAGE_SIZE });
   const filtering = Boolean(
-    months.length ||
-      statuses.length ||
+    statuses.length ||
       capabilities.length ||
       secondaryCapabilities.length ||
       grades.length ||
@@ -97,7 +94,6 @@ export function EmployeeDirectory({
   );
 
   const activeFilters =
-    (months.length > 0 ? 1 : 0) +
     (statuses.length > 0 ? 1 : 0) +
     (capabilities.length > 0 ? 1 : 0) +
     (secondaryCapabilities.length > 0 ? 1 : 0) +
@@ -109,21 +105,14 @@ export function EmployeeDirectory({
     (clients.length > 0 ? 1 : 0) +
     (tenures.length > 0 ? 1 : 0) +
     (squad.length > 0 ? 1 : 0);
-  const activeMore =
-    (capabilities.length > 0 ? 1 : 0) +
-    (secondaryCapabilities.length > 0 ? 1 : 0) +
-    (grades.length > 0 ? 1 : 0) +
-    (tenures.length > 0 ? 1 : 0) +
-    (skillNames.length > 0 || skillLevels.length > 0 ? 1 : 0);
 
   const resetFilters = () =>
     url.setValues({
-      months: [], q: null, status: [], cap: [], grade: [], loc: [], cap2: [], skill: [], skilllevel: [], skillmatch: null,
+      q: null, status: [], cap: [], grade: [], loc: [], cap2: [], skill: [], skilllevel: [], skillmatch: null,
       bv: [], client: [], tenure: [], squad: [],
     });
 
   const kpis = overview.data?.kpis;
-  const monthOptions = options.data?.months ?? [];
 
   return (
     <>
@@ -141,30 +130,23 @@ export function EmployeeDirectory({
                 ? `${activeFilters} filters narrow the matrix below`
                 : undefined
           }
+          filterLayout="grid"
+          search={
+            <FilterSearch
+              large
+              id="employee-matrix-search"
+              label="Search employees"
+              placeholder="Search by employee name or code"
+              value={query}
+              onChange={(value) => url.setValues({ q: value || null })}
+            />
+          }
           onReset={resetFilters}
           kpis={
             <OrgKpiStrip kpis={kpis} />
           }
         >
           <>
-            <MultiSelect
-              variant="pill"
-              label="Reporting month"
-              options={monthOptions.map((m) => ({
-                value: String(m.key),
-                label: m.label,
-                hint: m.has_data ? undefined : "No data",
-              }))}
-              selected={months}
-              onChange={(values) => url.setValues({ months: values })}
-            />
-            <FilterSearch
-              id="employee-matrix-search"
-              label="Search employees"
-              placeholder="Search name or code"
-              value={query}
-              onChange={(value) => url.setValues({ q: value || null })}
-            />
             <MultiSelect
               variant="pill"
               label="Business vertical"
@@ -186,7 +168,6 @@ export function EmployeeDirectory({
               selected={locations}
               onChange={(values) => url.setValues({ loc: values })}
             />
-            <MoreFilters activeCount={activeMore}>
               <MultiSelect
                 variant="pill"
                 label="Tenure"
@@ -222,7 +203,6 @@ export function EmployeeDirectory({
                 onNamesChange={(values) => url.setValues({ skill: values })}
                 onLevelsChange={(values) => url.setValues({ skilllevel: values })}
               />
-            </MoreFilters>
           </>
         </DashboardControlDeck>
       )}
@@ -241,7 +221,7 @@ export function EmployeeDirectory({
           }
           description={
             squad.length > 0
-              ? "Showing your squad only. Status cells match the months and filters above."
+              ? "Showing your squad only. Status cells match the filters above."
               : "One row per employee. Hover or focus a cell for the status and remaining hours. Select a name to open the profile."
           }
           toolbar={
@@ -282,7 +262,7 @@ export function EmployeeDirectory({
                     ? "No one in your squad matches the current filters"
                     : filtering
                       ? "No employees match these filters"
-                      : "No employees found for these months"
+                      : "No employees found"
                 }
               />
             </div>

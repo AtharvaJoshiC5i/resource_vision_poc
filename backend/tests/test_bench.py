@@ -441,7 +441,7 @@ def test_every_query_only_reads_the_described_tables(monkeypatch):
         assert "mail" not in query.lower()
     used = {name for query, _ in fake.queries for name in re.findall(r"rv1_copy\.(\w+)", query)}
     assert used == allowed
-    assert bench_sql.SCHEMA == "rv1_copy"
+    assert bench_sql.schema() == "rv1_copy"
 
 
 # --------------------------------------------------------------------------- API
@@ -543,3 +543,70 @@ def test_the_cards_travel_with_the_table(client):
     data = client.get("/api/bench-management/non-billable-employees").json()
     assert data["overview"]["non_billable"] == len(data["employees"])
     assert data["overview"] == client.get("/api/bench-management/workforce-overview").json()
+
+
+# --------------------------------------------------------------------------- read-only guarantee
+from app.rv import read_only  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "INSERT INTO t VALUES (1)",
+        "UPDATE t SET a = 1",
+        "DELETE FROM t",
+        "MERGE t USING s ON 1=1 WHEN MATCHED THEN DELETE;",
+        "DROP TABLE t",
+        "EXEC sp_who",
+        "SELECT * FROM t; DELETE FROM t",
+        "SELECT * INTO copy FROM t",
+        "WITH x AS (SELECT 1) DELETE FROM t",
+        "SELECT 1 FROM t WHERE 1=1 UPDATE t SET a = 1",
+        "/* hi */ TRUNCATE TABLE t",
+        "SELECT * FROM OPENROWSET('x','y','z')",
+        "SELECT xp_cmdshell('dir')",
+        "",
+    ],
+)
+def test_the_guard_refuses_anything_but_a_plain_select(query):
+    with pytest.raises(read_only.ReadOnlyViolation):
+        read_only.assert_read_only(query)
+
+
+def test_the_guard_allows_selects_even_with_command_words_in_names_or_text():
+    query = "SELECT [Update Date], note = 'delete me; drop it' FROM s.t -- insert later"
+    assert read_only.assert_read_only(query) == query
+
+
+def test_every_bench_query_passes_the_guard():
+    for name in ("OPS_DUMP", "SKILLS", "MANAGEMENT", "DIRECTORY", "UNRELEASED_BLOCKS", "TABLE_COLUMNS"):
+        read_only.assert_read_only(bench_sql.render(getattr(bench_sql, name)))
+    read_only.assert_read_only(bench_sql.render(bench_sql.PROJECT_SAMPLE, status="[S]", bench_start="NULL", location="NULL"))
+
+
+def test_the_bench_database_call_is_guarded_before_anything_is_sent(monkeypatch):
+    import app.database as database
+
+    sent = []
+    monkeypatch.setattr(database, "fetch_read_only", lambda q, p=None: sent.append(q) or [])
+    bench_data.fetch_rows("SELECT 1")
+    with pytest.raises(read_only.ReadOnlyViolation):
+        bench_data.fetch_rows("DELETE FROM rv1_copy.skills")
+    assert sent == ["SELECT 1"]
+
+
+def test_the_schema_comes_from_the_environment_and_is_checked(monkeypatch):
+    monkeypatch.setenv("RV_BENCH_SCHEMA", "prod_rv")
+    assert "FROM prod_rv.DG_OPS_Dump" in bench_sql.render(bench_sql.OPS_DUMP)
+    monkeypatch.setenv("RV_BENCH_SCHEMA", "x; DROP TABLE y")
+    with pytest.raises(read_only.ReadOnlyViolation):
+        bench_sql.schema()
+
+
+def test_bench_code_never_uses_the_general_database_runners():
+    import pathlib
+
+    root = pathlib.Path(bench_data.__file__).parent
+    for name in ("bench.py", "bench_data.py", "bench_sql.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "fetch_all" not in text and "app.database import fetch_rows" not in text and "cursor.execute" not in text

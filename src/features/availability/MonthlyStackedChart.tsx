@@ -93,7 +93,7 @@ export function MonthlyStackedChart({ title, months, series }: Props) {
       {/* Below 640px every month keeps a readable slot and the chart scrolls sideways. */}
       <div className="overflow-x-auto overscroll-x-contain" aria-hidden="true">
       <div
-        className="rv-chart-plot h-60 min-w-(--chart-min) sm:h-64 sm:min-w-0 compact-height:h-52 compact-height:sm:h-60"
+        className="rv-chart-plot h-48 min-w-(--chart-min) sm:h-52 sm:min-w-0 compact-height:h-44 compact-height:sm:h-48"
         style={{ "--chart-min": `${Math.max(320, months.length * 36 + 64) / 16}rem` } as CSSProperties}
       >
         <ResponsiveContainer width="100%" height="100%">

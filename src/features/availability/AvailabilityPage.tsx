@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import type { AvailabilityOptions, AvailabilityOverview, SkillOptions } from "../../api/types";
-import { DashboardBody, DashboardControlDeck, DashboardPage, MoreFilters } from "../../components/layout/pageZones";
+import { DashboardBody, DashboardControlDeck, DashboardPage } from "../../components/layout/pageZones";
 import { MultiSelect } from "../../components/ui/MultiSelect";
 import { OrgKpiStrip } from "../../components/ui/OrgKpiStrip";
 import { SkillsFilter } from "../../components/ui/SkillsFilter";
@@ -12,13 +12,11 @@ import { listOptions, tenureOptions } from "../../lib/tags";
 import { CONTRACT_CHART_COLOR, CONTRACT_ORDER, STATUS_ORDER, STATUS_STYLE } from "../../lib/status";
 import { MonthlyStackedChart, type ChartMonth } from "./MonthlyStackedChart";
 
-const FILTER_KEYS = ["months", "cc", "bv", "client", "tenure", "division", "cap", "cap2", "grade", "loc", "skill", "skilllevel"];
-const MORE_KEYS = ["division", "cap", "cap2", "grade", "tenure", "skill", "skilllevel"];
+const FILTER_KEYS = ["cc", "bv", "client", "tenure", "division", "cap", "cap2", "grade", "loc", "skill", "skilllevel"];
 
 export function AvailabilityPage() {
   const url = useUrlFilters();
 
-  const months = url.getAll("months");
   const contract = url.getAll("cc");
   const divisions = url.getAll("division");
   const capabilities = url.getAll("cap");
@@ -33,7 +31,6 @@ export function AvailabilityPage() {
 
   const filterParams = useMemo(
     () => ({
-      months,
       contract_category: contract,
       division: divisions,
       capability: capabilities,
@@ -55,7 +52,6 @@ export function AvailabilityPage() {
   const overview = useApi<AvailabilityOverview>("/availability/overview", filterParams);
 
   const activeFilters = FILTER_KEYS.filter((key) => url.getAll(key).length > 0).length;
-  const activeMore = MORE_KEYS.filter((key) => url.getAll(key).length > 0).length;
   const resetAll = () => url.reset();
 
   const statusMonths: ChartMonth[] = (overview.data?.months ?? []).map((m) => ({
@@ -82,23 +78,13 @@ export function AvailabilityPage() {
         <DashboardControlDeck
           pageTitle="Availability"
           filterCount={activeFilters}
+          filterLayout="grid"
           onReset={resetAll}
           kpis={
             <OrgKpiStrip kpis={kpis} />
           }
         >
           <>
-            <MultiSelect
-              variant="pill"
-              label="Reporting month"
-              options={(options.data?.months ?? []).map((m) => ({
-                value: String(m.key),
-                label: m.label,
-                hint: m.has_data ? undefined : "No data",
-              }))}
-              selected={months}
-              onChange={(values) => url.setValues({ months: values })}
-            />
             <MultiSelect
               variant="pill"
               label="Business vertical"
@@ -127,7 +113,6 @@ export function AvailabilityPage() {
               selected={contract}
               onChange={(values) => url.setValues({ cc: values })}
             />
-            <MoreFilters activeCount={activeMore}>
               <MultiSelect
                 variant="pill"
                 label="Tenure"
@@ -170,7 +155,6 @@ export function AvailabilityPage() {
                 onNamesChange={(values) => url.setValues({ skill: values })}
                 onLevelsChange={(values) => url.setValues({ skilllevel: values })}
               />
-            </MoreFilters>
           </>
         </DashboardControlDeck>
       )}
